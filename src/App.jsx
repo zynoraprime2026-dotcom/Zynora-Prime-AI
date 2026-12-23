@@ -372,32 +372,17 @@ export default function ZynoraPrime() {
     }
   }
 
-  // Logging out must wipe local conversation data too, not just the
-  // session — local storage isn't scoped per-account, it's just one
-  // shared bucket on this device. Without this, logging in as someone
-  // else would show the previous account's chats mixed in with (or
-  // instead of) the new one's, which is a real privacy problem, not
-  // just a cosmetic bug.
+  // Logout returns to the guest workspace without deleting account history.
   async function handleLogOut() {
-    for (const c of conversations) {
-      await window.storage.delete(conversationMessagesKey(c.id)).catch(() => {});
-    }
-    const freshId = genConversationId();
-    const fresh = [{ id: freshId, title: "New chat", updatedAt: Date.now() }];
-    setConversations(fresh);
-    setActiveId(freshId);
-    setMessages([]);
-    window.storage.set(CONVERSATIONS_KEY, JSON.stringify(fresh)).catch(() => {});
-    window.storage.set(ACTIVE_CONVERSATION_KEY, JSON.stringify(freshId)).catch(() => {});
-    window.storage.set(conversationMessagesKey(freshId), JSON.stringify([])).catch(() => {});
-
+    setLoaded(false);
+    setLoadedWorkspaceId(null);
     setSession(null);
-    window.storage.delete(SESSION_KEY).catch(() => {});
-    // Without this reset, logging back in (even as the same person)
-    // wouldn't re-pull from the cloud, since the ref would still
-    // remember this account as "already synced" from before — leaving
-    // the freshly-wiped local state with nothing in it.
+    setMessages([]);
+    setConversations([]);
+    setActiveId(null);
+    setError(null);
     cloudSyncedUserRef.current = null;
+    await window.storage.delete(SESSION_KEY).catch(() => {});
   }
 
   const palette = PALETTES[theme];
