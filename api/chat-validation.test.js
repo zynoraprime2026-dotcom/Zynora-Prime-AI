@@ -36,3 +36,21 @@ test("accepts supported image types and rejects invalid image payloads", () => {
     messages: [{ role: "user", content: "x", imageData: "YWJj", imageMimeType: "image/svg+xml" }],
   }).status, 400);
 });
+
+test("rejects aggregate text and image payloads above the request budget", () => {
+  assert.equal(validateChatRequest({
+    messages: [
+      { role: "user", content: "x".repeat(400_000) },
+      { role: "assistant", content: "x".repeat(350_001) },
+    ],
+  }).status, 413);
+
+  assert.equal(validateChatRequest({
+    messages: [{
+      role: "user",
+      content: "x",
+      imageData: "A".repeat(CHAT_LIMITS.maxTotalImageBase64Chars + 1),
+      imageMimeType: "image/png",
+    }],
+  }).status, 413);
+});
