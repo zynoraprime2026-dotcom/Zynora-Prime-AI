@@ -110,6 +110,9 @@ export function GlobalStyles({ palette, dataSaver }) {
       .zp-connection { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: ${palette.textMuted}; padding: 7px 10px; border: 1px solid ${palette.border}; border-radius: 999px; background: ${palette.bg}; }
       .zp-connection.is-online svg { color: #16845B; }
       .zp-connection.is-offline svg { color: ${palette.errorText}; }
+      .zp-connection.is-busy svg { color: ${palette.accent}; }
+      .zp-status-spin { animation: zp-status-rotate 1.1s linear infinite; }
+      @keyframes zp-status-rotate { to { transform: rotate(360deg); } }
       .zp-welcome { max-width: 760px; margin: auto !important; }
       .zp-welcome-mark { display: grid; place-items: center; width: 58px; height: 58px; border-radius: 20px; color: ${palette.accent}; background: ${palette.surface}; border: 1px solid ${palette.border}; box-shadow: 0 8px 26px rgba(20, 35, 65, 0.055); margin-bottom: 22px; }
       .zp-welcome-eyebrow { color: ${palette.accent}; font-size: 10px; font-weight: 700; letter-spacing: 0.16em; }
