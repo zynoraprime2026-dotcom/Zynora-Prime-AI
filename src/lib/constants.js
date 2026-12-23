@@ -58,8 +58,8 @@ export const PALETTES = {
   },
 };
 
-// Reply language options. "auto" (default) means Claude just matches
-// whatever language the person writes in, same as normal. The rest are
+// Reply language options. "auto" (default) asks the assistant to match
+// the language of the person's latest substantive message. The rest are
 // widely-spoken languages across Africa plus a few common global ones,
 // so someone can pin a specific reply language if auto-detection isn't
 // giving them what they want.
