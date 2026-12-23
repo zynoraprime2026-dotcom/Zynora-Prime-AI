@@ -7,7 +7,7 @@ import { createHmac } from "node:crypto";
 import { validateChatRequest } from "./chat-validation.js";
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from "../src/lib/constants.js";
 
-const SOURCES_MARKER = "\\n\\n\\u241FZYNORA_SOURCES\\u241F";
+const SOURCES_MARKER = "\n\n\u241FZYNORA_SOURCES\u241F";
 const DAILY_CHAT_LIMIT = 20;
 
 async function getSupabaseUser(token) {
@@ -187,7 +187,7 @@ export default async function handler(req, res) {
       const { done, value } = await reader.read();
       if (done) break;
       buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split("\\n");
+      const lines = buffer.split("\n");
       buffer = lines.pop();
 
       for (const line of lines) {
