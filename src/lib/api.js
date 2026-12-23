@@ -105,11 +105,11 @@ export async function streamClaudeAPI(
     // Very old browsers without streaming support: take the whole body.
     const text = await response.text();
     const idx = text.indexOf(SOURCES_MARKER);
-    if (idx !== -1) {
-      onDelta(text.slice(0, idx), safeParseSources(text.slice(idx + SOURCES_MARKER.length)));
-    } else {
-      onDelta(text || "I didn't catch that — could you rephrase?", undefined);
+    const answer = idx !== -1 ? text.slice(0, idx) : text;
+    if (!answer.trim()) {
+      throw new Error("Zynora Prime received an empty reply from the AI service. Please try again.");
     }
+    onDelta(answer, idx !== -1 ? safeParseSources(text.slice(idx + SOURCES_MARKER.length)) : undefined);
     return;
   }
 
@@ -119,8 +119,12 @@ export async function streamClaudeAPI(
   let sourcesRaw = ""; // everything after the marker, if it ever arrives
   let inSources = false;
 
+  let receivedTextLength = 0;
   function emit(text) {
-    if (text) onDelta(text, undefined);
+    if (text) {
+      receivedTextLength += text.length;
+      onDelta(text, undefined);
+    }
   }
 
   while (true) {
@@ -152,6 +156,10 @@ export async function streamClaudeAPI(
   if (!inSources) {
     // No marker arrived after all — the tail is just text.
     emit(pending);
+  }
+
+  if (receivedTextLength === 0) {
+    throw new Error("Zynora Prime received an empty reply from the AI service. Please try again.");
   }
 
   const sources = sourcesRaw ? safeParseSources(sourcesRaw) : null;
