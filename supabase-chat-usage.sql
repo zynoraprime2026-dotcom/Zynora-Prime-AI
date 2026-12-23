@@ -42,15 +42,15 @@ begin
     raise exception 'Invalid quota request' using errcode = '22023';
   end if;
 
-  insert into private.chat_usage as usage (
+  insert into private.chat_usage as u (
     subject_hash, usage_date, request_count, updated_at
   )
   values (p_subject_hash, p_usage_date, 1, now())
   on conflict (subject_hash, usage_date)
   do update set
-    request_count = usage.request_count + 1,
+    request_count = u.request_count + 1,
     updated_at = now()
-  where usage.request_count < p_daily_limit
+  where u.request_count < p_daily_limit
   returning request_count into v_count;
 
   if v_count is not null then
@@ -58,11 +58,11 @@ begin
     return;
   end if;
 
-  select usage.request_count
+  select u.request_count
     into v_count
-    from private.chat_usage as usage
-   where usage.subject_hash = p_subject_hash
-     and usage.usage_date = p_usage_date;
+    from private.chat_usage as u
+   where u.subject_hash = p_subject_hash
+     and u.usage_date = p_usage_date;
 
   return query select false, coalesce(v_count, p_daily_limit), 0;
 end;
