@@ -10,18 +10,22 @@ import { SUPABASE_URL, SUPABASE_ANON_KEY } from "../src/lib/constants.js";
 
 const SOURCES_MARKER = "\n\n\u241FZYNORA_SOURCES\u241F";
 const DAILY_CHAT_LIMIT = 20;
+const AUTH_TIMEOUT_MS = 10_000;
+const QUOTA_TIMEOUT_MS = 5_000;
+const GEMINI_TIMEOUT_MS = 90_000;
 
 async function getSupabaseUser(token) {
-  try {
-    const response = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
-      headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${token}` },
-    });
-    if (!response.ok) return null;
-    const user = await response.json();
-    return typeof user.id === "string" ? user : null;
-  } catch {
-    return null;
+  const response = await fetch(\`\${SUPABASE_URL}/auth/v1/user\`, {
+    headers: { apikey: SUPABASE_ANON_KEY, Authorization: \`Bearer \${token}\` },
+    signal: AbortSignal.timeout(AUTH_TIMEOUT_MS),
+  });
+  if (response.status === 401 || response.status === 403) return null;
+  if (!response.ok) throw new Error("Authentication verification is unavailable.");
+  const user = await response.json();
+  if (!user || typeof user.id !== "string" || user.id.length === 0) {
+    throw new Error("Authentication verification returned an invalid response.");
   }
+  return user;
 }
 
 
@@ -58,6 +62,7 @@ async function consumeDailyQuota(req, user) {
       p_usage_date: usageDate,
       p_daily_limit: DAILY_CHAT_LIMIT,
     }),
+    signal: AbortSignal.timeout(QUOTA_TIMEOUT_MS),
   });
 
   if (!response.ok) {
@@ -78,24 +83,33 @@ export default async function handler(req, res) {
     return;
   }
 
+  // Reject malformed/oversized input before making any upstream auth request.
+  const validation = validateChatRequest(req.body);
+  if (!validation.ok) {
+    res.status(validation.status).json({ error: validation.error });
+    return;
+  }
+
   const authHeader = req.headers.authorization || "";
-  const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : null;
+  const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : null;
   let user = null;
 
   if (token) {
-    user = await getSupabaseUser(token);
+    try {
+      user = await getSupabaseUser(token);
+    } catch {
+      res.status(503).json({
+        error: "Sign-in verification is temporarily unavailable. Please try again.",
+        code: "AUTH_VERIFICATION_UNAVAILABLE",
+      });
+      return;
+    }
     if (!user) {
       res.status(401).json({ error: "Your sign-in session is invalid or expired. Please sign in again." });
       return;
     }
   } else if (process.env.REQUIRE_CHAT_AUTH === "true") {
     res.status(401).json({ error: "Please sign in to use Zynora Prime." });
-    return;
-  }
-
-  const validation = validateChatRequest(req.body);
-  if (!validation.ok) {
-    res.status(validation.status).json({ error: validation.error });
     return;
   }
 
@@ -161,13 +175,21 @@ export default async function handler(req, res) {
           systemInstruction: { parts: [{ text: systemPrompt || "" }] },
           tools: [{ google_search: {} }],
         }),
+        signal: AbortSignal.timeout(GEMINI_TIMEOUT_MS),
       }
     );
 
     if (!geminiResponse.ok || !geminiResponse.body) {
-      const errorData = await geminiResponse.json().catch(() => ({}));
-      res.status(geminiResponse.status || 500).json({
-        error: errorData.error?.message || "Gemini request failed.",
+      // Do not return provider diagnostics or internal configuration details
+      // directly to the browser. Keep the upstream status for client handling.
+      const status = geminiResponse.status >= 400 && geminiResponse.status <= 599
+        ? geminiResponse.status
+        : 502;
+      res.status(status).json({
+        error: status === 429
+          ? "The AI service is temporarily busy. Please try again shortly."
+          : "The AI service could not process this request.",
+        code: "AI_PROVIDER_ERROR",
       });
       return;
     }
