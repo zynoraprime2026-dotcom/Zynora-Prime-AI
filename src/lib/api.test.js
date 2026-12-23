@@ -27,3 +27,12 @@ test("profile name and data saver preferences remain independent prompt addition
   assert.match(prompt, /person's name is Amina/);
   assert.match(prompt, /using Data Saver mode/);
 });
+
+test("Islamic answers require careful sourcing, humility, and scholarly boundaries", () => {
+  const prompt = buildSystemPrompt("", false, "auto");
+  assert.match(prompt, /never invent verses, Hadith wording, collection references/);
+  assert.match(prompt, /Distinguish the wording of a primary text from translation, explanation, and scholarly interpretation/);
+  assert.match(prompt, /do not turn a disputed matter into a claim of consensus/);
+  assert.match(prompt, /Do not issue personal fatwas or present yourself as a scholar/);
+  assert.match(prompt, /unless that review has actually occurred/);
+});
