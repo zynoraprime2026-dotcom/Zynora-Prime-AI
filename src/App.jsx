@@ -391,12 +391,14 @@ export default function ZynoraPrime() {
   // keystroke or message update.
   const styles = useMemo(() => getStyles(palette), [theme]);
 
-  // Load everything once on mount: settings, the conversation list, and
-  // the active conversation's messages. If no conversations exist yet
-  // but old single-chat data does (from before this feature existed),
-  // migrate it into a first conversation instead of losing it.
+  // Load the active identity's workspace after auth restoration and on every account change.
   useEffect(() => {
+    if (!authRestored) return;
+    let cancelled = false;
+
     async function load() {
+      setLoaded(false);
+      const owner = workspaceIdFor(session);
       try {
         const result = await window.storage.get(SETTINGS_KEY);
         if (result?.value) {
@@ -407,62 +409,72 @@ export default function ZynoraPrime() {
           if (saved.replyLanguage) setReplyLanguage(saved.replyLanguage);
         }
       } catch {
-        // No saved settings yet — expected on first run.
+        // Preferences are optional; defaults remain usable.
+      }
+
+      if (!session) {
+        try {
+          await migrateLegacyGuestWorkspace(window.storage, {
+            conversations: CONVERSATIONS_KEY,
+            activeConversation: ACTIVE_CONVERSATION_KEY,
+            legacyMessages: LEGACY_MESSAGES_KEY,
+            conversationMessagesKey,
+          });
+        } catch {
+          if (!cancelled) setError({ message: "Some older local conversations could not be migrated. Their original data has been preserved." });
+        }
       }
 
       let convList = [];
       try {
-        const result = await window.storage.get(CONVERSATIONS_KEY);
+        const result = await workspaceStorage.get(CONVERSATIONS_KEY);
         if (result?.value) convList = JSON.parse(result.value);
-      } catch {
-        // No conversation list yet — expected on first run.
-      }
+        if (!Array.isArray(convList)) convList = [];
+      } catch { convList = []; }
 
       let active = null;
       try {
-        const result = await window.storage.get(ACTIVE_CONVERSATION_KEY);
+        const result = await workspaceStorage.get(ACTIVE_CONVERSATION_KEY);
         if (result?.value) active = JSON.parse(result.value);
-      } catch {
-        // No active conversation saved yet.
-      }
+      } catch { active = null; }
 
       if (convList.length === 0) {
         let legacyMessages = [];
-        try {
-          const result = await window.storage.get(LEGACY_MESSAGES_KEY);
-          if (result?.value) legacyMessages = JSON.parse(result.value);
-        } catch {
-          // No legacy data — expected for a genuinely new user.
+        if (!session) {
+          try {
+            const result = await workspaceStorage.get(LEGACY_MESSAGES_KEY);
+            if (result?.value) legacyMessages = JSON.parse(result.value);
+          } catch { legacyMessages = []; }
         }
-
         const id = genConversationId();
         convList = [{ id, title: deriveTitle(legacyMessages), updatedAt: Date.now() }];
         active = id;
-        await window.storage
-          .set(conversationMessagesKey(id), JSON.stringify(legacyMessages))
-          .catch(() => {});
-        await window.storage.set(CONVERSATIONS_KEY, JSON.stringify(convList)).catch(() => {});
-        await window.storage.set(ACTIVE_CONVERSATION_KEY, JSON.stringify(active)).catch(() => {});
-        setMessages(legacyMessages);
-      } else {
-        if (!active || !convList.some((c) => c.id === active)) active = convList[0].id;
-        let msgs = [];
-        try {
-          const result = await window.storage.get(conversationMessagesKey(active));
-          if (result?.value) msgs = JSON.parse(result.value);
-        } catch {
-          // Shouldn't normally happen (the conversation is in the list),
-          // but fall back to an empty chat rather than crashing.
-        }
-        setMessages(msgs);
+        await workspaceStorage.set(conversationMessagesKey(id), JSON.stringify(legacyMessages)).catch(() => {});
+        await workspaceStorage.set(CONVERSATIONS_KEY, JSON.stringify(convList)).catch(() => {});
+        await workspaceStorage.set(ACTIVE_CONVERSATION_KEY, JSON.stringify(active)).catch(() => {});
+      } else if (!active || !convList.some((conversation) => conversation.id === active)) {
+        active = convList[0].id;
       }
 
+      let activeMessages = [];
+      try {
+        const result = await workspaceStorage.get(conversationMessagesKey(active));
+        if (result?.value) activeMessages = JSON.parse(result.value);
+      } catch { activeMessages = []; }
+
+      if (cancelled) return;
       setConversations(convList);
       setActiveId(active);
+      setMessages(activeMessages);
+      setInput("");
+      setPendingAttachment(null);
+      setLoadedWorkspaceId(owner);
       setLoaded(true);
     }
+
     load();
-  }, []);
+    return () => { cancelled = true; };
+  }, [authRestored, session?.userId]);
 
   // Save the active conversation's messages whenever they change, and
   // keep that conversation's title/timestamp in the list up to date
