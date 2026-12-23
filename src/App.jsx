@@ -320,7 +320,10 @@ export default function ZynoraPrime() {
           });
         }
       } catch {
-        if (!cancelled) setError({ message: "Cloud sync is temporarily unavailable. Your conversations remain saved on this device." });
+        if (!cancelled) {
+          cloudSyncedUserRef.current = null;
+          setError({ message: "Cloud sync is temporarily unavailable. Your conversations remain saved on this device." });
+        }
       }
     }
 
@@ -344,6 +347,9 @@ export default function ZynoraPrime() {
             userId: data.user.id,
             email: data.user.email,
           };
+          setLoaded(false);
+          setLoadedWorkspaceId(null);
+          cloudSyncedUserRef.current = null;
           setSession(next);
           window.storage.set(SESSION_KEY, JSON.stringify(next)).catch(() => {});
           setAuthScreenOpen(false);
@@ -361,6 +367,9 @@ export default function ZynoraPrime() {
           userId: data.user.id,
           email: data.user.email,
         };
+        setLoaded(false);
+        setLoadedWorkspaceId(null);
+        cloudSyncedUserRef.current = null;
         setSession(next);
         window.storage.set(SESSION_KEY, JSON.stringify(next)).catch(() => {});
         setAuthScreenOpen(false);
@@ -938,6 +947,14 @@ export default function ZynoraPrime() {
       text = text.slice(0, MAX_CHARS) + "\n\n[…conversation truncated for sharing]";
     }
     window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank");
+  }
+
+  if (!loaded) {
+    return (
+      <div role="status" aria-live="polite" style={{ minHeight: "100vh", display: "grid", placeItems: "center", background: palette.bg, color: palette.text }}>
+        Loading your workspace…
+      </div>
+    );
   }
 
   return (
