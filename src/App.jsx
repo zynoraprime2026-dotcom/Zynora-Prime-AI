@@ -830,16 +830,28 @@ export default function ZynoraPrime() {
       setSidebarOpen(false);
       return;
     }
+
+    // Read first, then update the active ID and messages together. Updating
+    // activeId before the read completes lets the autosave effect write the
+    // previous conversation's messages under the newly selected ID.
+    const owner = loadedWorkspaceId;
+    let nextMessages = [];
+    try {
+      const result = await workspaceStorage.get(conversationMessagesKey(id));
+      nextMessages = result?.value ? JSON.parse(result.value) : [];
+      if (!Array.isArray(nextMessages)) nextMessages = [];
+    } catch {
+      nextMessages = [];
+    }
+
+    // Ignore a late read if authentication/workspace changed while it waited.
+    if (!loaded || owner !== loadedWorkspaceId || owner !== workspaceIdFor(session)) return;
+
     setActiveId(id);
+    setMessages(nextMessages);
     workspaceStorage.set(ACTIVE_CONVERSATION_KEY, JSON.stringify(id)).catch(() => {});
     setInput("");
     setError(null);
-    try {
-      const result = await workspaceStorage.get(conversationMessagesKey(id));
-      setMessages(result?.value ? JSON.parse(result.value) : []);
-    } catch {
-      setMessages([]);
-    }
     setSidebarOpen(false);
   }
 
