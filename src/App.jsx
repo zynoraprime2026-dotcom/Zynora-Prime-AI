@@ -270,7 +270,10 @@ export default function ZynoraPrime() {
       } catch {
         // Refresh token expired or was revoked — sign out cleanly instead
         // of leaving a broken session sitting around.
+        setLoaded(false);
+        setLoadedWorkspaceId(null);
         setSession(null);
+        cloudSyncedUserRef.current = null;
         window.storage.delete(SESSION_KEY).catch(() => {});
       }
     }, Math.max(msUntilRefresh, 0));
