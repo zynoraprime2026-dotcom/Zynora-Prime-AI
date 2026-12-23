@@ -8,7 +8,7 @@ Zynora Prime is a fast, modern AI chatbot with real-time streaming replies, mult
 
 ## Free tier
 
-Usage is tracked locally per day. `DAILY_FREE_MESSAGE_LIMIT` in `src/lib/constants.js` (default 20) caps free messages per day, after which the app points users to a Mobile Money subscription via WhatsApp. Set it to `0` to disable the limit.
+The browser maintains a local counter for the free-tier display and convenience guard. It is not a security boundary and can be reset by the user. When the server quota is configured and enabled as described below, the server-side limit is authoritative; changing the browser constant does not disable that server control.
 
 
 ## Server-enforced usage protection (ZP-M01)
