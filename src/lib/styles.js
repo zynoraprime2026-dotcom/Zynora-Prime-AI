@@ -19,14 +19,14 @@ export function getStyles(palette) {
       display: "flex",
       alignItems: "center",
       justifyContent: "space-between",
-      padding: "16px 24px",
+      padding: "14px 28px",
       borderBottom: `1px solid ${palette.headerBorder}`,
       flexShrink: 0,
     },
     brand: {
       fontFamily: "'Space Grotesk', sans-serif",
       fontWeight: 700,
-      fontSize: 18,
+      fontSize: 17,
       letterSpacing: "0.02em",
     },
     tagline: {
@@ -58,11 +58,11 @@ export function getStyles(palette) {
     chatArea: {
       flex: 1,
       overflowY: "auto",
-      padding: "20px 24px",
+      padding: "28px 28px",
       display: "flex",
       flexDirection: "column",
       gap: 4,
-      maxWidth: 720,
+      maxWidth: 860,
       width: "100%",
       margin: "0 auto",
     },
@@ -101,7 +101,7 @@ export function getStyles(palette) {
       gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
       gap: 10,
       width: "100%",
-      maxWidth: 470,
+      maxWidth: 560,
       marginTop: 24,
     },
     suggestionCard: {
@@ -125,7 +125,7 @@ export function getStyles(palette) {
       lineHeight: 1.45,
     },
     bubble: {
-      maxWidth: "min(80%, 680px)",
+      maxWidth: "min(88%, 760px)",
       padding: "11px 15px",
       fontSize: 14.5,
       lineHeight: 1.5,
@@ -221,7 +221,7 @@ export function getStyles(palette) {
       flexShrink: 0,
     },
     inputBarWrap: {
-      padding: "12px 24px 20px",
+      padding: "12px 28px max(20px, env(safe-area-inset-bottom))",
       flexShrink: 0,
       maxWidth: 720,
       width: "100%",
