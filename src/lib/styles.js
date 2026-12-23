@@ -9,6 +9,8 @@ export function getStyles(palette) {
       background: palette.bg,
       color: palette.text,
       height: "100vh",
+      minHeight: "100vh",
+      minHeight: "100dvh",
       width: "100%",
       display: "flex",
       flexDirection: "column",
@@ -124,7 +126,7 @@ export function getStyles(palette) {
       lineHeight: 1.45,
     },
     bubble: {
-      maxWidth: "80%",
+      maxWidth: "min(80%, 680px)",
       padding: "11px 15px",
       fontSize: 14.5,
       lineHeight: 1.5,
