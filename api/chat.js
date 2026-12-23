@@ -15,8 +15,8 @@ const QUOTA_TIMEOUT_MS = 5_000;
 const GEMINI_TIMEOUT_MS = 90_000;
 
 async function getSupabaseUser(token) {
-  const response = await fetch(\`\${SUPABASE_URL}/auth/v1/user\`, {
-    headers: { apikey: SUPABASE_ANON_KEY, Authorization: \`Bearer \${token}\` },
+  const response = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
+    headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${token}` },
     signal: AbortSignal.timeout(AUTH_TIMEOUT_MS),
   });
   if (response.status === 401 || response.status === 403) return null;
