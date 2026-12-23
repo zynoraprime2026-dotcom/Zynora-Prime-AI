@@ -7,6 +7,13 @@ export function GlobalStyles({ palette, dataSaver }) {
           : "@import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@600;700&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap');"
       }
       * { box-sizing: border-box; }
+      html, body, #root { min-height: 100%; }
+      body { margin: 0; }
+      button, input, textarea, select { font: inherit; }
+      button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible {
+        outline: 3px solid ${palette.accent};
+        outline-offset: 2px;
+      }
       ::-webkit-scrollbar { width: 6px; }
       ::-webkit-scrollbar-thumb { background: ${palette.borderMuted}; border-radius: 3px; }
 
@@ -40,6 +47,11 @@ export function GlobalStyles({ palette, dataSaver }) {
         animation: cursor-blink 0.8s step-start infinite;
       }
 
+      @media (max-width: 600px) {
+        .zp-chat { padding-bottom: max(16px, env(safe-area-inset-bottom)) !important; }
+        .zp-input-bar-wrap { padding-bottom: max(16px, env(safe-area-inset-bottom)) !important; }
+      }
+
       @media (max-width: 480px) {
         .zp-header, .zp-chat, .zp-input-bar-wrap { padding-left: 14px !important; padding-right: 14px !important; }
       }
@@ -63,6 +75,15 @@ export function GlobalStyles({ palette, dataSaver }) {
       .zp-conv-item:hover .zp-conv-actions,
       .zp-conv-item:focus-within .zp-conv-actions {
         opacity: 1 !important;
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        *, *::before, *::after {
+          scroll-behavior: auto !important;
+          animation-duration: 0.01ms !important;
+          animation-iteration-count: 1 !important;
+          transition-duration: 0.01ms !important;
+        }
       }
 
       button:disabled {
