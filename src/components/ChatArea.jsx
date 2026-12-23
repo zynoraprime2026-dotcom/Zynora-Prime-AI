@@ -3,33 +3,33 @@ import { MessageBubble } from "./MessageBubble.jsx";
 import { TypingIndicator } from "./TypingIndicator.jsx";
 import { ErrorBanner } from "./ErrorBanner.jsx";
 
-// Tappable starter prompts shown on the welcome screen. Each one is a
-// complete question, so one tap starts a real conversation — the goal is
-// that a first-time user never faces an empty box wondering what to type.
+// Focused starter actions: useful across regions and clear about what
+// the assistant can help with, without turning the welcome screen into
+// a feature or language advertisement.
 const STARTER_CARDS = [
   {
-    icon: "🕌",
-    label: "Teach me Arabic",
-    hint: "Start the alphabet and basic words",
-    prompt: "Teach me the Arabic alphabet, starting with the first letters and their sounds.",
+    icon: "✦",
+    label: "Learn something",
+    hint: "Understand a new topic, step by step",
+    prompt: "Help me understand a topic step by step. Ask what I want to learn.",
   },
   {
-    icon: "✍️",
-    label: "Write for me",
-    hint: "Letters, emails and applications",
-    prompt: "Help me write a formal letter. Ask me what it is for first.",
+    icon: "✎",
+    label: "Write & create",
+    hint: "Draft, improve or organise your ideas",
+    prompt: "Help me create a polished piece of writing. First ask what I am working on and who it is for.",
   },
   {
-    icon: "📱",
-    label: "Explain Ghana life",
-    hint: "MoMo charges, NHIS, school fees",
-    prompt: "Explain how Mobile Money charges work in Ghana and how I can reduce them.",
+    icon: "⌕",
+    label: "Research a topic",
+    hint: "Explore a question and find useful sources",
+    prompt: "Help me research a topic carefully. Clarify my question and use reliable sources where available.",
   },
   {
-    icon: "📅",
-    label: "Plan my day",
-    hint: "A simple schedule that works",
-    prompt: "Help me plan my day. Ask me what I need to get done first.",
+    icon: "↗",
+    label: "Plan & solve",
+    hint: "Turn a challenge into practical next steps",
+    prompt: "Help me work through a challenge and develop a practical plan. Ask me for the context first.",
   },
 ];
 
@@ -63,8 +63,7 @@ export function ChatArea({
           <div style={styles.welcomeBrand}>Zynora Prime</div>
           <div style={styles.welcomeTagline}>Intelligence with purpose</div>
           <div style={styles.welcomeGreeting}>
-            Ahlan wa sahlan{profileName ? `, ${profileName}` : ""}! Speak, type or tap below — I answer in English,
-            Twi, Hausa, Arabic and 25+ languages, with voice replies.
+            {profileName ? `Welcome back, ${profileName}.` : "Welcome."} What would you like to work on today?
           </div>
           <div style={styles.suggestionGrid}>
             {STARTER_CARDS.map((card) => (
@@ -78,26 +77,22 @@ export function ChatArea({
                 onClick={() => onSuggestion?.(card.prompt)}
                 aria-label={card.label}
               >
-                <span style={{ fontSize: 17 }}>{card.icon}</span>
+                <span style={{ fontSize: 17 }} aria-hidden="true">{card.icon}</span>
                 <div style={styles.suggestionCardLabel}>{card.label}</div>
                 <div style={styles.suggestionCardHint}>{card.hint}</div>
               </button>
             ))}
           </div>
           <div style={{ ...styles.welcomeGreeting, marginTop: 18, fontSize: 12 }}>
-            Tip: tap 📎 to ask about a photo or document, or the mic buttons to speak instead of typing.
+            You can also attach a file or image, or use voice input when it is available on your device.
           </div>
         </div>
       )}
 
       {messages.map((m, i) => {
-        // A streamed assistant reply that hasn't received its first token
-        // yet shows the bouncing-dots indicator instead of an empty bubble.
         if (m.role === "assistant" && m.content === "" && m.streaming) {
           return <TypingIndicator key={i} styles={styles} dataSaver={dataSaver} />;
         }
-        // An assistant message that finished with no content at all (rare,
-        // but possible) isn't worth rendering as an empty bubble.
         if (m.role === "assistant" && m.content === "" && !m.streaming) {
           return null;
         }
