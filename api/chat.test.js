@@ -212,3 +212,26 @@ test("streams model text and appends deduplicated grounding sources", async () =
   assert.equal((res.body.match(/https:\/\/example\.com\/source/g) || []).length, 1);
   assert.equal(res.ended, true);
 });
+
+test("preserves every text part and processes a final SSE event without a newline", async () => {
+  const event = {
+    candidates: [{
+      content: { parts: [{ text: "First part. " }, { text: "Second part." }] },
+      groundingMetadata: {
+        groundingChunks: [{ web: { title: "Final source", uri: "https://example.com/final" } }],
+      },
+    }],
+  };
+  // Deliberately omit the final newline to cover a stream-close edge case.
+  globalThis.fetch = async () => new Response(
+    `data: ${JSON.stringify(event)}`,
+    { status: 200, headers: { "Content-Type": "text/event-stream" } },
+  );
+  const res = makeResponse();
+
+  await handler(validRequest(), res);
+
+  assert.match(res.body, /First part\. Second part\./);
+  assert.match(res.body, /https:\/\/example\.com\/final/);
+  assert.equal(res.ended, true);
+});
