@@ -38,7 +38,7 @@ function hashQuotaSubject(subject, secret) {
 async function consumeDailyQuota(req, user) {
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   const hashSecret = process.env.QUOTA_HASH_SECRET;
-  if (!serviceKey || !hashSecret) {
+  if (!serviceKey || !hashSecret || hashSecret.length < 32) {
     throw new Error("Server quota configuration is incomplete.");
   }
 
@@ -105,11 +105,22 @@ export default async function handler(req, res) {
     return;
   }
 
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    res.status(500).json({ error: "Server is missing GEMINI_API_KEY. Add it in Vercel project settings." });
+    return;
+  }
+
   if (process.env.ENFORCE_SERVER_QUOTA === "true") {
     try {
       const quota = await consumeDailyQuota(req, user);
       if (!quota.allowed) {
-        res.setHeader("Retry-After", "86400");
+        const secondsUntilUtcReset = Math.ceil((Date.UTC(
+          new Date().getUTCFullYear(),
+          new Date().getUTCMonth(),
+          new Date().getUTCDate() + 1
+        ) - Date.now()) / 1000);
+        res.setHeader("Retry-After", String(secondsUntilUtcReset));
         res.status(429).json({
           error: "You've reached today's chat limit. Please try again tomorrow.",
           code: "DAILY_CHAT_LIMIT",
@@ -125,12 +136,6 @@ export default async function handler(req, res) {
       });
       return;
     }
-  }
-
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
-    res.status(500).json({ error: "Server is missing GEMINI_API_KEY. Add it in Vercel project settings." });
-    return;
   }
 
   try {
