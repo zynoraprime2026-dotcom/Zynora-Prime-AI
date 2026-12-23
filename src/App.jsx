@@ -243,6 +243,8 @@ export default function ZynoraPrime() {
         // No saved session, or refresh failed (e.g. revoked) — just stay
         // logged out rather than showing an error for something this routine.
         window.storage.delete(SESSION_KEY).catch(() => {});
+      } finally {
+        setAuthRestored(true);
       }
     }
     restoreSession();
