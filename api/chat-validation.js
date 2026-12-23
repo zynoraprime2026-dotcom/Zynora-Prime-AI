@@ -4,8 +4,8 @@ export const CHAT_LIMITS = Object.freeze({
   maxMessages: 100,
   maxMessageChars: 100_000,
   maxSystemPromptChars: 20_000,
-  maxImageBase64Chars: 5_600_000,
-  maxTotalImageBase64Chars: 5_600_000,
+  maxImageBase64Chars: 3_200_000,
+  maxTotalImageBase64Chars: 3_200_000,
 });
 
 const ALLOWED_IMAGE_TYPES = new Set([
@@ -35,6 +35,7 @@ export function validateChatRequest(body) {
   }
 
   let totalImageChars = 0;
+  let totalTextChars = 0;
   for (const message of messages) {
     if (!message || typeof message !== "object" || Array.isArray(message)) {
       return { ok: false, status: 400, error: "A message has an invalid format." };
@@ -44,6 +45,11 @@ export function validateChatRequest(body) {
     }
     if (typeof message.content !== "string" || message.content.length > CHAT_LIMITS.maxMessageChars) {
       return { ok: false, status: 413, error: "A message is missing text or exceeds the allowed size." };
+    }
+
+    totalTextChars += message.content.length;
+    if (totalTextChars > 750_000) {
+      return { ok: false, status: 413, error: "The conversation text is too large. Start a new chat or shorten the history." };
     }
 
     if (message.imageData !== undefined && message.imageData !== null && message.imageData !== "") {
