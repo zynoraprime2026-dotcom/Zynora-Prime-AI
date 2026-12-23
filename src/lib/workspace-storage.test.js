@@ -68,12 +68,14 @@ test("legacy migration copies guest data without deleting original keys", async 
   const storage = memoryStorage({
     "zynora-prime:conversations": '[{"id":"chat-1"}]',
     "zynora-prime:active-conversation": '"chat-1"',
-    "zynora-prime:messages": '[{"role":"user","content":"hello"}]',
+    "zynora-prime:messages": '[{"role":"user","content":"legacy"}]',
+    "zynora-prime:conversation:chat-1": '[{"role":"user","content":"saved chat"}]',
   });
   const keys = {
     conversations: "zynora-prime:conversations",
     activeConversation: "zynora-prime:active-conversation",
     legacyMessages: "zynora-prime:messages",
+    conversationMessagesKey: (id) => `zynora-prime:conversation:${id}`,
   };
 
   const result = await migrateLegacyGuestWorkspace(storage, keys);
@@ -88,7 +90,11 @@ test("legacy migration copies guest data without deleting original keys", async 
   );
   assert.equal(
     (await storage.get("zp:workspace:guest:messages")).value,
-    '[{"role":"user","content":"hello"}]'
+    '[{"role":"user","content":"legacy"}]'
+  );
+  assert.equal(
+    (await storage.get("zp:workspace:guest:conversation:chat-1")).value,
+    '[{"role":"user","content":"saved chat"}]'
   );
   assert.equal((await storage.get("zynora-prime:conversations")).value, '[{"id":"chat-1"}]');
   assert.equal((await storage.get("zp:workspace:guest:migration-v1-complete")).value, "true");
@@ -103,6 +109,7 @@ test("legacy migration is idempotent and does not overwrite existing guest data"
     conversations: "zynora-prime:conversations",
     activeConversation: "zynora-prime:active-conversation",
     legacyMessages: "zynora-prime:messages",
+    conversationMessagesKey: (id) => `zynora-prime:conversation:${id}`,
   };
 
   await migrateLegacyGuestWorkspace(storage, keys);
@@ -131,6 +138,7 @@ test("migration marker is not written when copying fails", async () => {
       conversations: "zynora-prime:conversations",
       activeConversation: "zynora-prime:active-conversation",
       legacyMessages: "zynora-prime:messages",
+      conversationMessagesKey: (id) => `zynora-prime:conversation:${id}`,
     }),
     /storage unavailable/
   );
