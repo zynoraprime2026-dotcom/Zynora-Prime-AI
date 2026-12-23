@@ -277,81 +277,56 @@ export default function ZynoraPrime() {
     return () => clearTimeout(timer);
   }, [session]);
 
-  // Runs once per login (not on every token refresh, guarded by the ref
-  // below) to reconcile local and cloud data:
-  //  - If the account already has cloud conversations (e.g. signing in
-  //    on a new device), pull any that aren't already stored locally.
-  //  - If the account has no cloud data yet (first-ever login), push
-  //    whatever's currently local up — so chats made before signing in
-  //    aren't lost, they just become part of the account going forward.
-  // This only ever adds data, in either direction — it never deletes or
-  // overwrites, so there's no scenario where logging in wipes something.
+  // Pull only this account's cloud conversations into its isolated local workspace.
+  // Guest conversations are never silently imported into a new account.
   const cloudSyncedUserRef = useRef(null);
   useEffect(() => {
-    if (!session || !loaded) return;
+    if (!session || !loaded || loadedWorkspaceId !== workspaceIdFor(session)) return;
     if (cloudSyncedUserRef.current === session.userId) return;
     cloudSyncedUserRef.current = session.userId;
+    let cancelled = false;
 
     async function bootstrapCloudSync() {
       try {
         const cloudConvs = await fetchCloudConversations(session);
+        if (cancelled) return;
+        const localIds = new Set(conversations.map((conversation) => conversation.id));
+        const newFromCloud = cloudConvs.filter((conversation) => !localIds.has(conversation.id));
 
-        if (cloudConvs.length > 0) {
-          const localIds = new Set(conversations.map((c) => c.id));
-          const newFromCloud = cloudConvs.filter((c) => !localIds.has(c.id));
+        for (const conversation of newFromCloud) {
+          const cloudMsgs = await fetchCloudMessages(session, conversation.id);
+          if (cancelled) return;
+          const localMsgs = cloudMsgs.map((message) => ({
+            role: message.role,
+            content: message.content,
+            ...(message.attachment_name
+              ? { attachmentName: message.attachment_name, attachmentText: message.attachment_text }
+              : {}),
+          }));
+          await workspaceStorage.set(conversationMessagesKey(conversation.id), JSON.stringify(localMsgs));
+        }
 
-          for (const c of newFromCloud) {
-            const cloudMsgs = await fetchCloudMessages(session, c.id);
-            const localMsgs = cloudMsgs.map((m) => ({
-              role: m.role,
-              content: m.content,
-              ...(m.attachment_name
-                ? { attachmentName: m.attachment_name, attachmentText: m.attachment_text }
-                : {}),
-            }));
-            await window.storage
-              .set(conversationMessagesKey(c.id), JSON.stringify(localMsgs))
-              .catch(() => {});
-          }
-
-          if (newFromCloud.length > 0) {
-            setConversations((prev) => {
-              const merged = [
-                ...prev,
-                ...newFromCloud.map((c) => ({
-                  id: c.id,
-                  title: c.title,
-                  updatedAt: new Date(c.updated_at).getTime(),
-                  manuallyTitled: true, // don't let local auto-titling touch a synced title
-                })),
-              ];
-              window.storage.set(CONVERSATIONS_KEY, JSON.stringify(merged)).catch(() => {});
-              return merged;
-            });
-          }
-        } else if (conversations.length > 0) {
-          // First-ever login for this account — adopt existing local chats.
-          for (const c of conversations) {
-            await cloudUpsertConversation(session, c);
-            let msgs = [];
-            try {
-              const result = await window.storage.get(conversationMessagesKey(c.id));
-              if (result?.value) msgs = JSON.parse(result.value);
-            } catch {
-              // Nothing saved for this conversation yet — fine, sync an empty set.
-            }
-            await cloudSyncMessages(session, c.id, msgs);
-          }
+        if (cancelled) return;
+        if (newFromCloud.length > 0) {
+          setConversations((previous) => {
+            const merged = [...previous, ...newFromCloud.map((conversation) => ({
+              id: conversation.id,
+              title: conversation.title,
+              updatedAt: new Date(conversation.updated_at).getTime(),
+              manuallyTitled: true,
+            }))];
+            workspaceStorage.set(CONVERSATIONS_KEY, JSON.stringify(merged)).catch(() => {});
+            return merged;
+          });
         }
       } catch {
-        // Sync is best-effort. If it fails (offline, etc.) the app keeps
-        // working fine from local storage — nothing here is required
-        // for the app to function.
+        if (!cancelled) setError({ message: "Cloud sync is temporarily unavailable. Your conversations remain saved on this device." });
       }
     }
 
     bootstrapCloudSync();
-  }, [session, loaded]);
+    return () => { cancelled = true; };
+  }, [session, loaded, loadedWorkspaceId]);
 
   async function handleAuthSubmit(email, password) {
     setAuthError(null);
