@@ -1,6 +1,6 @@
-import { Menu, Settings, Sparkles, Wifi, WifiOff } from "lucide-react";
+import { Menu, Settings, Sparkles, Wifi, WifiOff, LoaderCircle } from "lucide-react";
 
-export function Header({ styles, isOnline, onOpenSidebar, onOpenSettings }) {
+export function Header({ styles, isOnline, status, onOpenSidebar, onOpenSettings }) {
   return (
     <header className="zp-header" style={styles.header}>
       <div className="zp-header-brand">
@@ -24,9 +24,14 @@ export function Header({ styles, isOnline, onOpenSidebar, onOpenSettings }) {
       </div>
 
       <div className="zp-header-actions">
-        <span className={`zp-connection ${isOnline ? "is-online" : "is-offline"}`} role="status">
-          {isOnline ? <Wifi size={13} /> : <WifiOff size={13} />}
-          <span>{isOnline ? "Connected" : "Offline"}</span>
+        <span
+          className={`zp-connection ${status === "streaming" ? "is-busy" : isOnline ? "is-online" : "is-offline"}`}
+          role="status"
+          title={status === "streaming" ? "Zynora Prime is processing your message." : "This indicator shows your device internet connection, not AI service availability."}
+          aria-live="polite"
+        >
+          {status === "streaming" ? <LoaderCircle className="zp-status-spin" size={13} /> : isOnline ? <Wifi size={13} /> : <WifiOff size={13} />}
+          <span>{status === "streaming" ? "Responding" : isOnline ? "Online" : "Offline"}</span>
         </span>
         <button
           className="zp-header-icon"
