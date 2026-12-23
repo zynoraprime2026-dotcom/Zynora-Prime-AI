@@ -1,27 +1,80 @@
 // ============================================================
 // /api/chat — Vercel serverless function
-// This runs on Vercel's server, not in the browser, so the API key
-// stays private. The client (App.jsx) calls this endpoint instead of
-// calling Google's Gemini API directly — the browser never sees the key.
-//
-// Streams the reply through token-by-token as Gemini generates it,
-// rather than waiting for the whole thing and sending one JSON blob.
+// Gemini credentials and privileged Supabase credentials stay server-side.
 // ============================================================
 
+import { createHmac } from "node:crypto";
 import { validateChatRequest } from "./chat-validation.js";
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from "../src/lib/constants.js";
 
-const SOURCES_MARKER = "\n\n\u241FZYNORA_SOURCES\u241F";
+const SOURCES_MARKER = "\\n\\n\\u241FZYNORA_SOURCES\\u241F";
+const DAILY_CHAT_LIMIT = 20;
 
-async function tokenIsValid(token) {
+async function getSupabaseUser(token) {
   try {
     const response = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
       headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${token}` },
     });
-    return response.ok;
+    if (!response.ok) return null;
+    const user = await response.json();
+    return typeof user.id === "string" ? user : null;
   } catch {
-    return false;
+    return null;
   }
+}
+
+function getClientIp(req) {
+  const forwarded = req.headers["x-forwarded-for"];
+  const value = Array.isArray(forwarded) ? forwarded[0] : forwarded;
+  if (typeof value !== "string") return null;
+  const ip = value.split(",")[0].trim();
+  return ip && ip.length <= 64 ? ip : null;
+}
+
+function hashQuotaSubject(subject, secret) {
+  return createHmac("sha256", secret).update(subject).digest("hex");
+}
+
+async function consumeDailyQuota(req, user) {
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const hashSecret = process.env.QUOTA_HASH_SECRET;
+  if (!serviceKey || !hashSecret) {
+    throw new Error("Server quota configuration is incomplete.");
+  }
+
+  const identity = user?.id
+    ? `user:${user.id}`
+    : (() => {
+        const ip = getClientIp(req);
+        if (!ip) throw new Error("Unable to establish a safe guest quota identity.");
+        return `ip:${ip}`;
+      })();
+
+  const subjectHash = hashQuotaSubject(identity, hashSecret);
+  const usageDate = new Date().toISOString().slice(0, 10);
+  const response = await fetch(`${SUPABASE_URL}/rest/v1/rpc/consume_chat_quota`, {
+    method: "POST",
+    headers: {
+      apikey: serviceKey,
+      Authorization: `Bearer ${serviceKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      p_subject_hash: subjectHash,
+      p_usage_date: usageDate,
+      p_daily_limit: DAILY_CHAT_LIMIT,
+    }),
+  });
+
+  if (!response.ok) {
+    throw new Error("The usage-control service is unavailable.");
+  }
+  const result = await response.json();
+  const quota = Array.isArray(result) ? result[0] : result;
+  if (!quota || typeof quota.allowed !== "boolean") {
+    throw new Error("The usage-control service returned an invalid response.");
+  }
+  return quota;
 }
 
 export default async function handler(req, res) {
@@ -31,19 +84,47 @@ export default async function handler(req, res) {
     return;
   }
 
-  if (process.env.REQUIRE_CHAT_AUTH === "true") {
-    const authHeader = req.headers.authorization || "";
-    const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : null;
-    if (!token || !(await tokenIsValid(token))) {
-      res.status(401).json({ error: "Please sign in to use Zynora Prime." });
+  const authHeader = req.headers.authorization || "";
+  const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : null;
+  let user = null;
+
+  if (token) {
+    user = await getSupabaseUser(token);
+    if (!user) {
+      res.status(401).json({ error: "Your sign-in session is invalid or expired. Please sign in again." });
       return;
     }
+  } else if (process.env.REQUIRE_CHAT_AUTH === "true") {
+    res.status(401).json({ error: "Please sign in to use Zynora Prime." });
+    return;
   }
 
   const validation = validateChatRequest(req.body);
   if (!validation.ok) {
     res.status(validation.status).json({ error: validation.error });
     return;
+  }
+
+  if (process.env.ENFORCE_SERVER_QUOTA === "true") {
+    try {
+      const quota = await consumeDailyQuota(req, user);
+      if (!quota.allowed) {
+        res.setHeader("Retry-After", "86400");
+        res.status(429).json({
+          error: "You've reached today's chat limit. Please try again tomorrow.",
+          code: "DAILY_CHAT_LIMIT",
+          remaining: 0,
+        });
+        return;
+      }
+    } catch {
+      // Fail closed: never spend provider quota if usage enforcement is unavailable.
+      res.status(503).json({
+        error: "Chat is temporarily unavailable while usage protection is being checked.",
+        code: "USAGE_PROTECTION_UNAVAILABLE",
+      });
+      return;
+    }
   }
 
   const apiKey = process.env.GEMINI_API_KEY;
@@ -106,7 +187,7 @@ export default async function handler(req, res) {
       const { done, value } = await reader.read();
       if (done) break;
       buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split("\n");
+      const lines = buffer.split("\\n");
       buffer = lines.pop();
 
       for (const line of lines) {
@@ -137,7 +218,7 @@ export default async function handler(req, res) {
 
     if (sources.length > 0) res.write(`${SOURCES_MARKER}${JSON.stringify(sources)}`);
     res.end();
-  } catch (error) {
+  } catch {
     if (res.headersSent) {
       res.end();
     } else {
