@@ -47,6 +47,12 @@ export function GlobalStyles({ palette, dataSaver }) {
         animation: cursor-blink 0.8s step-start infinite;
       }
 
+      @media (max-width: 760px) {
+        .zp-chat { padding-left: 18px !important; padding-right: 18px !important; }
+        .zp-input-bar-wrap { padding-left: 18px !important; padding-right: 18px !important; }
+        .zp-msg-wrap { max-width: 92% !important; }
+      }
+
       @media (max-width: 600px) {
         .zp-chat { padding-bottom: max(16px, env(safe-area-inset-bottom)) !important; }
         .zp-input-bar-wrap { padding-bottom: max(16px, env(safe-area-inset-bottom)) !important; }
@@ -54,6 +60,12 @@ export function GlobalStyles({ palette, dataSaver }) {
 
       @media (max-width: 480px) {
         .zp-header, .zp-chat, .zp-input-bar-wrap { padding-left: 14px !important; padding-right: 14px !important; }
+        .zp-chat { padding-top: 18px !important; }
+        .zp-msg-wrap { max-width: 96% !important; }
+      }
+
+      @media (max-width: 360px) {
+        .zp-chat, .zp-input-bar-wrap { padding-left: 10px !important; padding-right: 10px !important; }
       }
 
       @media (hover: none) {
