@@ -611,7 +611,7 @@ export default function ZynoraPrime() {
           return copy;
         });
         setError({
-          message: "Couldn't reach Zynora Prime. Check your connection and try again.",
+          message: err?.message || "Couldn't reach Zynora Prime. Check your connection and try again.",
           isOffline: !navigator.onLine,
           retry: () => {
             setMessages((prev) => {
