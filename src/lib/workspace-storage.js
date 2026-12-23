@@ -67,6 +67,29 @@ export async function migrateLegacyGuestWorkspace(storage, keys) {
     }
   }
 
+  const guestConversationsKey = `${WORKSPACE_PREFIX}guest:conversations`;
+  const guestConversations = await storage.get(guestConversationsKey);
+  let conversations = [];
+  try {
+    if (guestConversations?.value) conversations = JSON.parse(guestConversations.value);
+  } catch {
+    throw new Error("Legacy conversation list is invalid; migration was not completed.");
+  }
+
+  for (const conversation of conversations) {
+    if (!conversation?.id) continue;
+    const legacyMessageKey = keys.conversationMessagesKey(conversation.id);
+    const guestMessageKey = `${WORKSPACE_PREFIX}guest:conversation:${conversation.id}`;
+    const [legacy, existing] = await Promise.all([
+      storage.get(legacyMessageKey),
+      storage.get(guestMessageKey),
+    ]);
+    if ((existing?.value === undefined || existing?.value === null) &&
+        legacy?.value !== undefined && legacy?.value !== null) {
+      await storage.set(guestMessageKey, legacy.value);
+    }
+  }
+
   const legacyMessages = await storage.get(keys.legacyMessages);
   if (legacyMessages?.value !== undefined && legacyMessages?.value !== null) {
     const guestLegacyMessages = `${WORKSPACE_PREFIX}guest:messages`;
