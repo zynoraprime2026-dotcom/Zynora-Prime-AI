@@ -57,8 +57,7 @@ export function GlobalStyles({ palette, dataSaver }) {
       }
 
       @media (hover: none) {
-        .zp-chat button[aria-label="Copy message"],
-        .zp-chat button[aria-label="Regenerate response"] {
+        .zp-chat .zp-msg-actions {
           opacity: 1 !important;
         }
         .zp-conv-actions {
