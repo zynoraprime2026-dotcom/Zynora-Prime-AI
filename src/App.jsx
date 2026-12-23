@@ -207,6 +207,9 @@ export default function ZynoraPrime() {
   // the next step once login itself is confirmed working.
   // { accessToken, refreshToken, expiresAt, userId, email } | null
   const [session, setSession] = useState(null);
+  const [authRestored, setAuthRestored] = useState(false);
+  const [loadedWorkspaceId, setLoadedWorkspaceId] = useState(null);
+  const workspaceStorage = useMemo(() => createWorkspaceStorage(window.storage, session), [session?.userId]);
   const [authScreenOpen, setAuthScreenOpen] = useState(false);
   const [authMode, setAuthMode] = useState("login"); // "login" | "signup"
   const [authSubmitting, setAuthSubmitting] = useState(false);
