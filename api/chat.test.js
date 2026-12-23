@@ -138,6 +138,55 @@ test("fails closed when server quota enforcement is unavailable", async () => {
   assert.equal(res.body.code, "USAGE_PROTECTION_UNAVAILABLE");
 });
 
+test("returns the daily-limit response and does not call Gemini when quota is exhausted", async () => {
+  process.env.ENFORCE_SERVER_QUOTA = "true";
+  process.env.SUPABASE_SERVICE_ROLE_KEY = "test-service-role-key";
+  process.env.QUOTA_HASH_SECRET = "x".repeat(40);
+  const calls = [];
+  globalThis.fetch = async (url) => {
+    calls.push(String(url));
+    return new Response(JSON.stringify({ allowed: false, used: 20, remaining: 0 }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  };
+  const res = makeResponse();
+
+  await handler(validRequest({ headers: { "x-real-ip": "203.0.113.10" } }), res);
+
+  assert.equal(res.statusCode, 429);
+  assert.equal(res.body.code, "DAILY_CHAT_LIMIT");
+  assert.equal(calls.length, 1);
+  assert.match(calls[0], /rpc\/consume_chat_quota$/);
+  assert.ok(Number(res.headers["Retry-After"]) > 0);
+});
+
+test("checks quota before calling Gemini when usage protection is enabled", async () => {
+  process.env.ENFORCE_SERVER_QUOTA = "true";
+  process.env.SUPABASE_SERVICE_ROLE_KEY = "test-service-role-key";
+  process.env.QUOTA_HASH_SECRET = "x".repeat(40);
+  const calls = [];
+  globalThis.fetch = async (url) => {
+    calls.push(String(url));
+    if (String(url).includes("/rpc/consume_chat_quota")) {
+      return new Response(JSON.stringify({ allowed: true, used: 1, remaining: 19 }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    return new Response("", { status: 429 });
+  };
+  const res = makeResponse();
+
+  await handler(validRequest({ headers: { "x-real-ip": "203.0.113.10" } }), res);
+
+  assert.equal(res.statusCode, 429);
+  assert.equal(res.body.code, "AI_PROVIDER_ERROR");
+  assert.equal(calls.length, 2);
+  assert.match(calls[0], /rpc\/consume_chat_quota$/);
+  assert.match(calls[1], /generativelanguage\.googleapis\.com/);
+});
+
 test("streams model text and appends deduplicated grounding sources", async () => {
   const event = {
     candidates: [{
