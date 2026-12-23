@@ -204,6 +204,35 @@ export default async function handler(req, res) {
     const sources = [];
     const seenUris = new Set();
 
+    // Process one complete Server-Sent Event data line. Gemini can return
+    // multiple text parts in a candidate; preserve all of them in order.
+    function processSseLine(line) {
+      const trimmed = line.trim();
+      if (!trimmed.startsWith("data:")) return;
+      const jsonString = trimmed.slice(5).trim();
+      if (!jsonString || jsonString === "[DONE]") return;
+
+      let event;
+      try {
+        event = JSON.parse(jsonString);
+      } catch {
+        return;
+      }
+
+      const parts = event.candidates?.[0]?.content?.parts || [];
+      for (const part of parts) {
+        if (typeof part.text === "string" && part.text) res.write(part.text);
+      }
+
+      const chunks = event.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
+      for (const chunk of chunks) {
+        if (chunk.web?.uri && !seenUris.has(chunk.web.uri)) {
+          seenUris.add(chunk.web.uri);
+          sources.push({ title: chunk.web.title || chunk.web.uri, uri: chunk.web.uri });
+        }
+      }
+    }
+
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
@@ -211,31 +240,13 @@ export default async function handler(req, res) {
       const lines = buffer.split("\n");
       buffer = lines.pop();
 
-      for (const line of lines) {
-        const trimmed = line.trim();
-        if (!trimmed.startsWith("data:")) continue;
-        const jsonString = trimmed.slice(5).trim();
-        if (!jsonString) continue;
-
-        let event;
-        try {
-          event = JSON.parse(jsonString);
-        } catch {
-          continue;
-        }
-
-        const text = event.candidates?.[0]?.content?.parts?.[0]?.text;
-        if (text) res.write(text);
-
-        const chunks = event.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
-        for (const chunk of chunks) {
-          if (chunk.web?.uri && !seenUris.has(chunk.web.uri)) {
-            seenUris.add(chunk.web.uri);
-            sources.push({ title: chunk.web.title || chunk.web.uri, uri: chunk.web.uri });
-          }
-        }
-      }
+      for (const line of lines) processSseLine(line);
     }
+
+    // Flush decoder state and process a final event even if the upstream
+    // stream closes without a trailing newline (a valid transport edge case).
+    buffer += decoder.decode();
+    if (buffer.trim()) processSseLine(buffer);
 
     if (sources.length > 0) res.write(`${SOURCES_MARKER}${JSON.stringify(sources)}`);
     res.end();
