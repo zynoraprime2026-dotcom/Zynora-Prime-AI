@@ -25,6 +25,7 @@ import {
   cloudDeleteConversation,
 } from "./lib/supabase";
 import { genConversationId, deriveTitle } from "./lib/utils";
+import { createWorkspaceStorage, migrateLegacyGuestWorkspace, workspaceIdFor } from "./lib/workspace-storage";
 import { streamClaudeAPI } from "./lib/api";
 import { speakText, stopSpeaking } from "./lib/voice";
 import { getStyles } from "./lib/styles";
