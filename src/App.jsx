@@ -978,6 +978,7 @@ export default function ZynoraPrime() {
       <Header
         styles={styles}
         isOnline={isOnline}
+        status={status}
         onOpenSidebar={() => {
           setSettingsOpen(false);
           setSidebarOpen(true);
