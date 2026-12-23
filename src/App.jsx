@@ -599,7 +599,7 @@ export default function ZynoraPrime() {
           return copy;
         });
       })
-      .catch(() => {
+      .catch((err) => {
         setStatus("idle");
         // Mark whatever partial text arrived as no-longer-streaming rather
         // than discarding it — if the connection dropped mid-reply, the
