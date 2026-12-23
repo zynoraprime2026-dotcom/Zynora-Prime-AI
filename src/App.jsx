@@ -696,10 +696,10 @@ export default function ZynoraPrime() {
   //
   // Honest tradeoff: image uploads work against this app's whole
   // data-saver philosophy — a photo is much heavier than any text file
-  // we support. The size cap below (4MB) is deliberately tight to keep
+  // we support. The size cap below (2.25MB) is deliberately tight to keep
   // that cost bounded, not just an arbitrary technical limit.
   const IMAGE_EXTENSIONS = ["png", "jpg", "jpeg", "webp", "gif"];
-  const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+  const MAX_IMAGE_BYTES = 2.25 * 1024 * 1024;
 
   async function handleFileSelected(file) {
     setAttachError(null);
@@ -708,7 +708,7 @@ export default function ZynoraPrime() {
 
     if (IMAGE_EXTENSIONS.includes(ext)) {
       if (file.size > MAX_IMAGE_BYTES) {
-        setAttachError("That image is too large (max 4MB) — try a smaller photo or a screenshot.");
+        setAttachError("That image is too large (max 2.25MB) — try a smaller photo or a screenshot.");
         return;
       }
       try {
