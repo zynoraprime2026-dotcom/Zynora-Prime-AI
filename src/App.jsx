@@ -70,7 +70,7 @@ export default function ZynoraPrime() {
   // { message: string, retry: () => void } | null
   const [error, setError] = useState(null);
   // "dark" | "light"
-  const [theme, setTheme] = useState("dark");
+  const [theme, setTheme] = useState("light");
   // Display name shown in the settings panel / greeting. Optional.
   const [profileName, setProfileName] = useState("");
   // Whether the settings panel is open
