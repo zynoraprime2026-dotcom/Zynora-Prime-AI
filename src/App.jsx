@@ -487,7 +487,7 @@ export default function ZynoraPrime() {
   // The final save happens naturally once streaming finishes and status
   // flips back to "idle".
   useEffect(() => {
-    if (!loaded || !activeId || status === "streaming") return;
+    if (!loaded || !activeId || loadedWorkspaceId !== workspaceIdFor(session) || status === "streaming") return;
     // Base64 image data can be several MB per message — persisting that
     // to localStorage forever risks filling the browser's storage quota
     // entirely, which would silently break saving for every conversation,
@@ -495,7 +495,7 @@ export default function ZynoraPrime() {
     // so a reloaded image message still shows something sensible; the
     // heavy `imageData` only lives in memory for the current session.
     const messagesToStore = messages.map(({ imageData, ...rest }) => rest);
-    window.storage.set(conversationMessagesKey(activeId), JSON.stringify(messagesToStore)).catch(() => {});
+    workspaceStorage.set(conversationMessagesKey(activeId), JSON.stringify(messagesToStore)).catch(() => {});
     setConversations((prev) => {
       const updated = prev.map((c) =>
         c.id === activeId && !c.manuallyTitled
@@ -504,7 +504,7 @@ export default function ZynoraPrime() {
           ? { ...c, updatedAt: Date.now() }
           : c
       );
-      window.storage.set(CONVERSATIONS_KEY, JSON.stringify(updated)).catch(() => {});
+      workspaceStorage.set(CONVERSATIONS_KEY, JSON.stringify(updated)).catch(() => {});
 
       // Push to the cloud too, if signed in and online. Best-effort —
       // the local storage writes above are the actual safety net; this
@@ -519,7 +519,7 @@ export default function ZynoraPrime() {
 
       return updated;
     });
-  }, [messages, loaded, activeId, status, session, isOnline]);
+  }, [messages, loaded, loadedWorkspaceId, activeId, status, session, isOnline, workspaceStorage]);
 
   // Save settings (theme + profile name + data saver + reply language) whenever they change.
   useEffect(() => {
@@ -802,11 +802,11 @@ export default function ZynoraPrime() {
     const newConv = { id, title: "New chat", updatedAt: Date.now() };
     setConversations((prev) => {
       const updated = [newConv, ...prev];
-      window.storage.set(CONVERSATIONS_KEY, JSON.stringify(updated)).catch(() => {});
+      workspaceStorage.set(CONVERSATIONS_KEY, JSON.stringify(updated)).catch(() => {});
       return updated;
     });
     setActiveId(id);
-    window.storage.set(ACTIVE_CONVERSATION_KEY, JSON.stringify(id)).catch(() => {});
+    workspaceStorage.set(ACTIVE_CONVERSATION_KEY, JSON.stringify(id)).catch(() => {});
     setMessages([]);
     setInput("");
     setError(null);
@@ -819,11 +819,11 @@ export default function ZynoraPrime() {
       return;
     }
     setActiveId(id);
-    window.storage.set(ACTIVE_CONVERSATION_KEY, JSON.stringify(id)).catch(() => {});
+    workspaceStorage.set(ACTIVE_CONVERSATION_KEY, JSON.stringify(id)).catch(() => {});
     setInput("");
     setError(null);
     try {
-      const result = await window.storage.get(conversationMessagesKey(id));
+      const result = await workspaceStorage.get(conversationMessagesKey(id));
       setMessages(result?.value ? JSON.parse(result.value) : []);
     } catch {
       setMessages([]);
@@ -833,7 +833,7 @@ export default function ZynoraPrime() {
 
   async function handleDeleteConversation(id) {
     const remaining = conversations.filter((c) => c.id !== id);
-    window.storage.delete(conversationMessagesKey(id)).catch(() => {});
+    workspaceStorage.delete(conversationMessagesKey(id)).catch(() => {});
     if (session) cloudDeleteConversation(session, id);
 
     if (remaining.length === 0) {
@@ -841,19 +841,19 @@ export default function ZynoraPrime() {
       const newId = genConversationId();
       const fresh = [{ id: newId, title: "New chat", updatedAt: Date.now() }];
       setConversations(fresh);
-      window.storage.set(CONVERSATIONS_KEY, JSON.stringify(fresh)).catch(() => {});
+      workspaceStorage.set(CONVERSATIONS_KEY, JSON.stringify(fresh)).catch(() => {});
       setActiveId(newId);
-      window.storage.set(ACTIVE_CONVERSATION_KEY, JSON.stringify(newId)).catch(() => {});
+      workspaceStorage.set(ACTIVE_CONVERSATION_KEY, JSON.stringify(newId)).catch(() => {});
       setMessages([]);
     } else {
       setConversations(remaining);
-      window.storage.set(CONVERSATIONS_KEY, JSON.stringify(remaining)).catch(() => {});
+      workspaceStorage.set(CONVERSATIONS_KEY, JSON.stringify(remaining)).catch(() => {});
       if (id === activeId) {
         const nextActive = remaining[0].id;
         setActiveId(nextActive);
-        window.storage.set(ACTIVE_CONVERSATION_KEY, JSON.stringify(nextActive)).catch(() => {});
+        workspaceStorage.set(ACTIVE_CONVERSATION_KEY, JSON.stringify(nextActive)).catch(() => {});
         try {
-          const result = await window.storage.get(conversationMessagesKey(nextActive));
+          const result = await workspaceStorage.get(conversationMessagesKey(nextActive));
           setMessages(result?.value ? JSON.parse(result.value) : []);
         } catch {
           setMessages([]);
@@ -872,7 +872,7 @@ export default function ZynoraPrime() {
       const updated = prev.map((c) =>
         c.id === id ? { ...c, title: trimmed, manuallyTitled: true } : c
       );
-      window.storage.set(CONVERSATIONS_KEY, JSON.stringify(updated)).catch(() => {});
+      workspaceStorage.set(CONVERSATIONS_KEY, JSON.stringify(updated)).catch(() => {});
       if (session) {
         const renamed = updated.find((c) => c.id === id);
         if (renamed) cloudUpsertConversation(session, renamed);
