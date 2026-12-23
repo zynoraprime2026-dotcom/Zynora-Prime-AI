@@ -4,6 +4,7 @@
 // ============================================================
 
 import { createHmac } from "node:crypto";
+import { getClientIp } from "./client-ip.js";
 import { validateChatRequest } from "./chat-validation.js";
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from "../src/lib/constants.js";
 
@@ -23,13 +24,6 @@ async function getSupabaseUser(token) {
   }
 }
 
-function getClientIp(req) {
-  const forwarded = req.headers["x-forwarded-for"];
-  const value = Array.isArray(forwarded) ? forwarded[0] : forwarded;
-  if (typeof value !== "string") return null;
-  const ip = value.split(",")[0].trim();
-  return ip && ip.length <= 64 ? ip : null;
-}
 
 function hashQuotaSubject(subject, secret) {
   return createHmac("sha256", secret).update(subject).digest("hex");
