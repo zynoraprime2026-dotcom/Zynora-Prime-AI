@@ -40,6 +40,7 @@ export async function supabaseRefreshSession(refreshToken) {
 // ever see/modify the signed-in user's own rows, enforced by the
 // database itself, not by anything in this client code.
 function cloudHeaders(session) {
+  if (!session?.accessToken || !session?.userId) throw new Error("A valid signed-in session is required for cloud sync.");
   return {
     "Content-Type": "application/json",
     apikey: SUPABASE_ANON_KEY,
@@ -48,7 +49,7 @@ function cloudHeaders(session) {
 }
 
 export async function fetchCloudConversations(session) {
-  const res = await fetch(`${SUPABASE_URL}/rest/v1/conversations?select=*&order=updated_at.desc`, {
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/conversations?user_id=eq.${encodeURIComponent(session.userId)}&select=*&order=updated_at.desc`, {
     headers: cloudHeaders(session),
   });
   if (!res.ok) throw new Error("Failed to fetch conversations");
@@ -57,7 +58,7 @@ export async function fetchCloudConversations(session) {
 
 export async function fetchCloudMessages(session, conversationId) {
   const res = await fetch(
-    `${SUPABASE_URL}/rest/v1/messages?conversation_id=eq.${conversationId}&select=*&order=created_at.asc`,
+    `${SUPABASE_URL}/rest/v1/messages?conversation_id=eq.${encodeURIComponent(conversationId)}&user_id=eq.${encodeURIComponent(session.userId)}&select=*&order=created_at.asc`,
     { headers: cloudHeaders(session) }
   );
   if (!res.ok) throw new Error("Failed to fetch messages");
@@ -83,7 +84,7 @@ export async function cloudUpsertConversation(session, conv) {
 // set. Simpler and safer than tracking per-message diffs, and cheap
 // enough at the scale a personal chat app actually runs at.
 export async function cloudSyncMessages(session, conversationId, messages) {
-  await fetch(`${SUPABASE_URL}/rest/v1/messages?conversation_id=eq.${conversationId}`, {
+  await fetch(`${SUPABASE_URL}/rest/v1/messages?conversation_id=eq.${encodeURIComponent(conversationId)}&user_id=eq.${encodeURIComponent(session.userId)}`, {
     method: "DELETE",
     headers: cloudHeaders(session),
   }).catch(() => {});
@@ -110,7 +111,7 @@ export async function cloudSyncMessages(session, conversationId, messages) {
 
 export async function cloudDeleteConversation(session, id) {
   // Messages cascade-delete automatically (foreign key ON DELETE CASCADE).
-  await fetch(`${SUPABASE_URL}/rest/v1/conversations?id=eq.${id}`, {
+  await fetch(`${SUPABASE_URL}/rest/v1/conversations?id=eq.${encodeURIComponent(id)}&user_id=eq.${encodeURIComponent(session.userId)}`, {
     method: "DELETE",
     headers: cloudHeaders(session),
   }).catch(() => {});
