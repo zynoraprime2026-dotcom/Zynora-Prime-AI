@@ -9,7 +9,6 @@ export function getStyles(palette) {
       background: palette.bg,
       color: palette.text,
       height: "100vh",
-      minHeight: "100vh",
       minHeight: "100dvh",
       width: "100%",
       display: "flex",
