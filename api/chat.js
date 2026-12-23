@@ -180,16 +180,26 @@ export default async function handler(req, res) {
     );
 
     if (!geminiResponse.ok || !geminiResponse.body) {
-      // Do not return provider diagnostics or internal configuration details
-      // directly to the browser. Keep the upstream status for client handling.
+      // Capture only provider diagnostics (never credentials or user prompts)
+      // so quota and rate-limit failures can be distinguished in server logs.
+      const providerError = await geminiResponse.json().catch(() => ({}));
+      const providerDetails = providerError?.error || {};
       const status = geminiResponse.status >= 400 && geminiResponse.status <= 599
         ? geminiResponse.status
         : 502;
+      console.error("[chat] Gemini request rejected", {
+        httpStatus: status,
+        providerCode: providerDetails.code || null,
+        providerStatus: providerDetails.status || null,
+        providerMessage: typeof providerDetails.message === "string"
+          ? providerDetails.message.slice(0, 500)
+          : null,
+      });
       res.status(status).json({
         error: status === 429
-          ? "The AI service is temporarily busy. Please try again shortly."
+          ? "The AI provider has rate-limited this request. This may be a temporary limit or an exhausted API quota. Please check Gemini API usage and try again later."
           : "The AI service could not process this request.",
-        code: "AI_PROVIDER_ERROR",
+        code: status === 429 ? "AI_RATE_LIMITED" : "AI_PROVIDER_ERROR",
       });
       return;
     }
