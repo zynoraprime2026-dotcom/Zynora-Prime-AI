@@ -60,6 +60,10 @@ function sessionAccessToken() {
 // never be shown as text, then hand the parsed sources to the UI.
 export const SOURCES_MARKER = "\u241FZYNORA_SOURCES\u241F";
 
+// Keep requests within the server gateway's bounded history size. Long
+// conversations retain their most recent context instead of failing at 100.
+export const MAX_API_HISTORY_MESSAGES = 100;
+
 export async function streamClaudeAPI(
   history,
   profileName,
@@ -76,7 +80,7 @@ export async function streamClaudeAPI(
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
     body: JSON.stringify({
-      messages: history.map((m) => ({
+      messages: history.slice(-MAX_API_HISTORY_MESSAGES).map((m) => ({
         role: m.role,
         content: toApiContent(m),
         imageData: m.imageData,
