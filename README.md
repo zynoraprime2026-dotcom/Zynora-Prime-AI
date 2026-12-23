@@ -10,16 +10,18 @@ Zynora Prime is a fast, modern AI chatbot with real-time streaming replies, mult
 
 The browser maintains a local counter for the free-tier display and convenience guard. It is not a security boundary and can be reset by the user. When the server quota is configured and enabled as described below, the server-side limit is authoritative; changing the browser constant does not disable that server control.
 
-
 ## Server-enforced usage protection (ZP-M01)
 
 The server-side daily quota is deliberately opt-in until the matching Supabase migration and Vercel secrets are configured. To enable it safely:
 
-1. Apply `supabase-chat-usage.sql` to the Supabase project used by this deployment.
-2. In Vercel, configure `SUPABASE_SERVICE_ROLE_KEY` using the project's server-only service-role secret. Never add this key to a `VITE_*` variable or frontend code.
-3. Configure `QUOTA_HASH_SECRET` as a long, random secret used to HMAC-hash user IDs / guest IP addresses before storage.
-4. Set `ENFORCE_SERVER_QUOTA=true` and redeploy the preview.
-5. Keep `REQUIRE_CHAT_AUTH` independent: it controls whether guests may chat; the quota applies to guests and signed-in users when enabled.
+1. Review `supabase-chat-usage.sql` against the target Supabase project's existing schema before applying it.
+2. Apply `supabase-chat-usage.sql` to the Supabase project used by this deployment.
+3. In Vercel, configure `SUPABASE_SERVICE_ROLE_KEY` using the project's server-only service-role secret. Never add this key to a `VITE_*` variable or frontend code.
+4. Configure `QUOTA_HASH_SECRET` as a long, random secret used to HMAC-hash user IDs / guest IP addresses before storage.
+5. Set `ENFORCE_SERVER_QUOTA=true` and redeploy the preview.
+6. Keep `REQUIRE_CHAT_AUTH` independent: it controls whether guests may chat; the quota applies to guests and signed-in users when enabled.
+
+The quota table is stored in the non-exposed `private` schema. The RPC remains in `public` because the server calls it through Supabase's PostgREST `/rpc` endpoint; it uses `SECURITY INVOKER`, and execution is revoked from `PUBLIC`, `anon`, and `authenticated`, then granted only to `service_role`. The service role receives only the schema/table privileges required by the function. Never expose its key to the browser.
 
 The current server quota is 20 requests per UTC day per signed-in user, or per guest IP. The database stores only a keyed hash, not the raw IP or user ID. The endpoint fails closed with HTTP 503 if quota protection is enabled but unavailable. The client-side counter remains a convenience display, not the security boundary.
 
