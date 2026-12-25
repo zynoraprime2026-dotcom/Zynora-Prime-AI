@@ -58,7 +58,7 @@ export async function fetchCloudConversations(session) {
 
 export async function fetchCloudMessages(session, conversationId) {
   const res = await fetch(
-    `${SUPABASE_URL}/rest/v1/messages?conversation_id=eq.${encodeURIComponent(conversationId)}&user_id=eq.${encodeURIComponent(session.userId)}&select=*&order=created_at.asc`,
+    `${SUPABASE_URL}/rest/v1/messages?conversation_id=eq.${encodeURIComponent(conversationId)}&user_id=eq.${encodeURIComponent(session.userId)}&select=*&order=id.asc`,
     { headers: cloudHeaders(session) }
   );
   if (!res.ok) throw new Error("Failed to fetch messages");
