@@ -26,7 +26,7 @@ import {
 } from "./lib/supabase";
 import { genConversationId, deriveTitle } from "./lib/utils";
 import { createWorkspaceStorage, migrateLegacyGuestWorkspace, workspaceIdFor } from "./lib/workspace-storage";
-import { streamClaudeAPI } from "./lib/api";
+import { friendlyChatError, streamClaudeAPI } from "./lib/api";
 import { speakText, stopSpeaking } from "./lib/voice";
 import { getStyles } from "./lib/styles";
 
@@ -544,7 +544,7 @@ export default function ZynoraPrime() {
   // Streams a reply into messages[index] one token at a time. Shared by
   // both sending a new message and regenerating an old one, so retry
   // logic and error handling only need to exist once. `apiHistory` is
-  // what gets sent to Claude; `index` is where the streamed reply lands
+  // what gets sent to the AI service; `index` is where the streamed reply lands
   // in the messages array (kept stable across the whole stream so
   // updates never race with re-renders).
   function runStream(apiHistory, index) {
@@ -611,7 +611,7 @@ export default function ZynoraPrime() {
           return copy;
         });
         setError({
-          message: err?.message || "Couldn't reach Zynora Prime. Check your connection and try again.",
+          message: friendlyChatError(err, navigator.onLine),
           isOffline: !navigator.onLine,
           retry: () => {
             setMessages((prev) => {
