@@ -80,33 +80,74 @@ export async function cloudUpsertConversation(session, conv) {
   }).catch(() => {}); // best-effort — local storage remains the source of truth if this fails
 }
 
-// Replaces all message rows for a conversation with the current full
-// set. Simpler and safer than tracking per-message diffs, and cheap
-// enough at the scale a personal chat app actually runs at.
+// Append-only cloud sync. Existing rows are never deleted or rewritten here.
+// The remote message sequence must be a prefix of the local sequence; if it
+// diverges, stop and surface a conflict rather than silently losing history.
+const messageSyncQueues = new Map();
+
+function normalizeCloudMessage(message) {
+  return {
+    role: message.role,
+    content: message.content || "",
+    attachment_name: message.attachment_name ?? message.attachmentName ?? null,
+    attachment_text: message.attachment_text ?? message.attachmentText ?? null,
+  };
+}
+
+function sameCloudMessage(left, right) {
+  const a = normalizeCloudMessage(left);
+  const b = normalizeCloudMessage(right);
+  return a.role === b.role && a.content === b.content &&
+    a.attachment_name === b.attachment_name && a.attachment_text === b.attachment_text;
+}
+
 export async function cloudSyncMessages(session, conversationId, messages) {
-  await fetch(`${SUPABASE_URL}/rest/v1/messages?conversation_id=eq.${encodeURIComponent(conversationId)}&user_id=eq.${encodeURIComponent(session.userId)}`, {
-    method: "DELETE",
-    headers: cloudHeaders(session),
-  }).catch(() => {});
+  const queueKey = `${session?.userId || "guest"}:${conversationId}`;
+  const previous = messageSyncQueues.get(queueKey) || Promise.resolve();
+  const current = previous.catch(() => {}).then(async () => {
+    const headers = cloudHeaders(session);
+    const query = `conversation_id=eq.${encodeURIComponent(conversationId)}&user_id=eq.${encodeURIComponent(session.userId)}&select=role,content,attachment_name,attachment_text&order=id.asc`;
+    const remoteResponse = await fetch(`${SUPABASE_URL}/rest/v1/messages?${query}`, { headers });
+    if (!remoteResponse.ok) throw new Error("Cloud backup couldn't be checked. Your local conversation is safe.");
+    const remoteMessages = await remoteResponse.json();
+    const localMessages = messages
+      .filter((message) => message.content !== "")
+      .map(normalizeCloudMessage);
 
-  if (messages.length === 0) return;
+    const sharedLength = Math.min(remoteMessages.length, localMessages.length);
+    for (let index = 0; index < sharedLength; index += 1) {
+      if (!sameCloudMessage(remoteMessages[index], localMessages[index])) {
+        throw new Error("Cloud conversation differs from this device. No cloud messages were changed; review is needed before syncing.");
+      }
+    }
 
-  await fetch(`${SUPABASE_URL}/rest/v1/messages`, {
-    method: "POST",
-    headers: { ...cloudHeaders(session), Prefer: "return=minimal" },
-    body: JSON.stringify(
-      messages
-        .filter((m) => m.content !== "") // don't persist an in-progress empty streaming placeholder
-        .map((m) => ({
-          conversation_id: conversationId,
-          user_id: session.userId,
-          role: m.role,
-          content: m.content,
-          attachment_name: m.attachmentName || null,
-          attachment_text: m.attachmentText || null,
-        }))
-    ),
-  }).catch(() => {});
+    // A longer remote history may reflect another device's newer messages.
+    // Never truncate it to match a shorter local snapshot.
+    if (remoteMessages.length >= localMessages.length) {
+      return { synced: false, reason: remoteMessages.length > localMessages.length ? "cloud-ahead" : "already-current" };
+    }
+
+    const additions = localMessages.slice(remoteMessages.length).map((message) => ({
+      conversation_id: conversationId,
+      user_id: session.userId,
+      ...message,
+    }));
+    if (additions.length === 0) return { synced: false, reason: "already-current" };
+
+    const insertResponse = await fetch(`${SUPABASE_URL}/rest/v1/messages`, {
+      method: "POST",
+      headers: { ...headers, Prefer: "return=minimal" },
+      body: JSON.stringify(additions),
+    });
+    if (!insertResponse.ok) throw new Error("Cloud backup couldn't save the latest messages. Your local conversation is safe.");
+    return { synced: true, added: additions.length };
+  });
+  messageSyncQueues.set(queueKey, current);
+  try {
+    return await current;
+  } finally {
+    if (messageSyncQueues.get(queueKey) === current) messageSyncQueues.delete(queueKey);
+  }
 }
 
 export async function cloudDeleteConversation(session, id) {
