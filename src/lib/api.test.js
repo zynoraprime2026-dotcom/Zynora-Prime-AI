@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildSystemPrompt } from "./api.js";
+import { buildSystemPrompt, friendlyChatError } from "./api.js";
 
 test("automatic language mode follows the person's latest substantive message", () => {
   const prompt = buildSystemPrompt("", false, "auto");
@@ -35,4 +35,22 @@ test("Islamic answers require careful sourcing, humility, and scholarly boundari
   assert.match(prompt, /do not turn a disputed matter into a claim of consensus/);
   assert.match(prompt, /Do not issue personal fatwas or present yourself as a scholar/);
   assert.match(prompt, /unless that review has actually occurred/);
+});
+
+
+test("network failures get a clear connection message without exposing browser internals", () => {
+  assert.match(friendlyChatError(new TypeError("Failed to fetch")), /couldn't connect to Zynora Prime/i);
+  assert.match(friendlyChatError(new Error("Network request failed")), /check your internet connection/i);
+  assert.doesNotMatch(friendlyChatError(new TypeError("Failed to fetch")), /TypeError|Failed to fetch/);
+});
+
+test("offline state takes precedence and explains that local conversation data remains saved", () => {
+  const message = friendlyChatError(new Error("Failed to fetch"), false);
+  assert.match(message, /offline/i);
+  assert.match(message, /saved on this device/i);
+});
+
+test("safe server errors remain actionable and unknown failures use a fallback", () => {
+  assert.equal(friendlyChatError(new Error("The AI service could not process this request.")), "The AI service could not process this request.");
+  assert.match(friendlyChatError(null), /couldn't complete that request/i);
 });
