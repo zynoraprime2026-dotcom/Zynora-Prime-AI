@@ -81,7 +81,7 @@ export function ChatArea({
   const isEmpty = messages.length === 0;
 
   return (
-    <main ref={scrollRef} onScroll={handleScroll} className="zp-chat" style={styles.chatArea} aria-label="Conversation" tabIndex={0}>
+    <main ref={scrollRef} onScroll={handleScroll} className="zp-chat" style={styles.chatArea} aria-label="Conversation" aria-busy={status === "streaming"} tabIndex={0}>
       {isEmpty && !error && (
         <section className="zp-welcome" style={styles.welcome} aria-labelledby="zp-welcome-title">
           <div className="zp-welcome-mark" aria-hidden="true">
@@ -130,6 +130,10 @@ export function ChatArea({
           </div>
         </section>
       )}
+
+      <div className="zp-sr-only" role="status" aria-live="polite" aria-atomic="true">
+        {status === "streaming" ? "Zynora Prime is responding." : ""}
+      </div>
 
       {messages.map((m, i) => {
         if (m.role === "assistant" && m.content === "" && m.streaming) {
