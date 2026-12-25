@@ -59,17 +59,29 @@ export function ChatArea({
   onSuggestion,
 }) {
   const scrollRef = useRef(null);
+  const shouldAutoScrollRef = useRef(true);
 
+  function handleScroll() {
+    const element = scrollRef.current;
+    if (!element) return;
+    const distanceFromBottom =
+      element.scrollHeight - element.scrollTop - element.clientHeight;
+    shouldAutoScrollRef.current = distanceFromBottom < 120;
+  }
+
+  // Follow new messages while the person is already at the bottom, but
+  // never pull them away from older messages when they are reading history.
   useEffect(() => {
-    if (scrollRef.current) {
-      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+    const element = scrollRef.current;
+    if (element && shouldAutoScrollRef.current) {
+      element.scrollTo({ top: element.scrollHeight, behavior: "auto" });
     }
   }, [messages, status, error]);
 
   const isEmpty = messages.length === 0;
 
   return (
-    <main ref={scrollRef} className="zp-chat" style={styles.chatArea} aria-label="Conversation">
+    <main ref={scrollRef} onScroll={handleScroll} className="zp-chat" style={styles.chatArea} aria-label="Conversation" tabIndex={0}>
       {isEmpty && !error && (
         <section className="zp-welcome" style={styles.welcome} aria-labelledby="zp-welcome-title">
           <div className="zp-welcome-mark" aria-hidden="true">
