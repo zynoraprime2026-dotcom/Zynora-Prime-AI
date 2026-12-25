@@ -176,3 +176,23 @@ function safeParseSources(raw) {
     return null;
   }
 }
+
+
+// Convert browser/network failures into a useful message while preserving
+// safe, actionable API errors returned by the server.
+export function friendlyChatError(error, online = true) {
+  if (!online) {
+    return "You're offline. Your conversation is still saved on this device. Reconnect and try again.";
+  }
+
+  const message = typeof error?.message === "string" ? error.message.trim() : "";
+  if (
+    error?.name === "TypeError" ||
+    /^(failed to fetch|networkerror|load failed)$/i.test(message) ||
+    /network request failed/i.test(message)
+  ) {
+    return "We couldn't connect to Zynora Prime. Check your internet connection and try again. Your conversation remains saved on this device.";
+  }
+
+  return message || "Zynora Prime couldn't complete that request. Please try again.";
+}
