@@ -121,7 +121,8 @@ test("sanitizes Gemini provider errors while preserving rate-limit status", asyn
   await handler(validRequest(), res);
 
   assert.equal(res.statusCode, 429);
-  assert.equal(res.body.code, "AI_PROVIDER_ERROR");
+  assert.equal(res.body.code, "AI_RATE_LIMITED");
+  assert.match(res.body.error, /rate-limited/);
   assert.doesNotMatch(res.body.error, /private upstream diagnostic/);
 });
 
@@ -181,7 +182,7 @@ test("checks quota before calling Gemini when usage protection is enabled", asyn
   await handler(validRequest({ headers: { "x-real-ip": "203.0.113.10" } }), res);
 
   assert.equal(res.statusCode, 429);
-  assert.equal(res.body.code, "AI_PROVIDER_ERROR");
+  assert.equal(res.body.code, "AI_RATE_LIMITED");
   assert.equal(calls.length, 2);
   assert.match(calls[0], /rpc\/consume_chat_quota$/);
   assert.match(calls[1], /generativelanguage\.googleapis\.com/);
