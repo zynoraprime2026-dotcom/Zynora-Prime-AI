@@ -186,6 +186,7 @@ export function InputBar({
           onKeyDown={handleKeyDown}
           placeholder={listening ? "Listening… speak now" : "Message Zynora Prime…"}
           aria-label="Message Zynora Prime"
+          aria-describedby="zp-composer-hint"
           rows={1}
           style={styles.textarea}
         />
@@ -229,12 +230,13 @@ export function InputBar({
           }}
           disabled={!canSend}
           onClick={onSend}
-          aria-label="Send"
+          aria-label="Send message"
+          title="Send message"
         >
           <ArrowUp size={17} color={styles.palette.accentText} />
         </button>
       </div>
-      <div className="zp-composer-hint">Enter to send · Shift + Enter for a new line</div>
+      <div id="zp-composer-hint" className="zp-composer-hint">Enter to send · Shift + Enter for a new line</div>
     </div>
   );
 }
