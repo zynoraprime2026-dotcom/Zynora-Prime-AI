@@ -25,7 +25,8 @@ import {
   cloudDeleteConversation,
 } from "./lib/supabase";
 import { genConversationId, deriveTitle } from "./lib/utils";
-import { streamClaudeAPI } from "./lib/api";
+import { createWorkspaceStorage, migrateLegacyGuestWorkspace, workspaceIdFor } from "./lib/workspace-storage";
+import { friendlyChatError, streamClaudeAPI } from "./lib/api";
 import { speakText, stopSpeaking } from "./lib/voice";
 import { getStyles } from "./lib/styles";
 
@@ -70,7 +71,7 @@ export default function ZynoraPrime() {
   // { message: string, retry: () => void } | null
   const [error, setError] = useState(null);
   // "dark" | "light"
-  const [theme, setTheme] = useState("dark");
+  const [theme, setTheme] = useState("light");
   // Display name shown in the settings panel / greeting. Optional.
   const [profileName, setProfileName] = useState("");
   // Whether the settings panel is open
@@ -201,11 +202,14 @@ export default function ZynoraPrime() {
     }
   }, [isOnline, error]);
 
-  // ---- Account (Supabase auth) — separate from the local chat state
-  // above. Signing in doesn't yet change where chats are stored; that's
-  // the next step once login itself is confirmed working.
+  // ---- Account (Supabase auth) — separate from chat presentation.
+  // Each identity loads its own local workspace; signed-in workspaces also
+  // bootstrap from that account's cloud copy before cloud writes are enabled.
   // { accessToken, refreshToken, expiresAt, userId, email } | null
   const [session, setSession] = useState(null);
+  const [authRestored, setAuthRestored] = useState(false);
+  const [loadedWorkspaceId, setLoadedWorkspaceId] = useState(null);
+  const workspaceStorage = useMemo(() => createWorkspaceStorage(window.storage, session), [session?.userId]);
   const [authScreenOpen, setAuthScreenOpen] = useState(false);
   const [authMode, setAuthMode] = useState("login"); // "login" | "signup"
   const [authSubmitting, setAuthSubmitting] = useState(false);
@@ -239,6 +243,8 @@ export default function ZynoraPrime() {
         // No saved session, or refresh failed (e.g. revoked) — just stay
         // logged out rather than showing an error for something this routine.
         window.storage.delete(SESSION_KEY).catch(() => {});
+      } finally {
+        setAuthRestored(true);
       }
     }
     restoreSession();
@@ -264,88 +270,74 @@ export default function ZynoraPrime() {
       } catch {
         // Refresh token expired or was revoked — sign out cleanly instead
         // of leaving a broken session sitting around.
+        setLoaded(false);
+        setLoadedWorkspaceId(null);
         setSession(null);
+        cloudSyncedUserRef.current = null;
         window.storage.delete(SESSION_KEY).catch(() => {});
       }
     }, Math.max(msUntilRefresh, 0));
     return () => clearTimeout(timer);
   }, [session]);
 
-  // Runs once per login (not on every token refresh, guarded by the ref
-  // below) to reconcile local and cloud data:
-  //  - If the account already has cloud conversations (e.g. signing in
-  //    on a new device), pull any that aren't already stored locally.
-  //  - If the account has no cloud data yet (first-ever login), push
-  //    whatever's currently local up — so chats made before signing in
-  //    aren't lost, they just become part of the account going forward.
-  // This only ever adds data, in either direction — it never deletes or
-  // overwrites, so there's no scenario where logging in wipes something.
+  // Pull only this account's cloud conversations into its isolated local workspace.
+  // Guest conversations are never silently imported into a new account.
   const cloudSyncedUserRef = useRef(null);
+  // Cloud writes stay paused until this account's initial cloud bootstrap has completed.
+  const [cloudReadyUserId, setCloudReadyUserId] = useState(null);
   useEffect(() => {
-    if (!session || !loaded) return;
+    if (!session || !loaded || loadedWorkspaceId !== workspaceIdFor(session)) return;
     if (cloudSyncedUserRef.current === session.userId) return;
     cloudSyncedUserRef.current = session.userId;
+    setCloudReadyUserId(null);
+    let cancelled = false;
 
     async function bootstrapCloudSync() {
       try {
         const cloudConvs = await fetchCloudConversations(session);
+        if (cancelled) return;
+        const localIds = new Set(conversations.map((conversation) => conversation.id));
+        const newFromCloud = cloudConvs.filter((conversation) => !localIds.has(conversation.id));
 
-        if (cloudConvs.length > 0) {
-          const localIds = new Set(conversations.map((c) => c.id));
-          const newFromCloud = cloudConvs.filter((c) => !localIds.has(c.id));
-
-          for (const c of newFromCloud) {
-            const cloudMsgs = await fetchCloudMessages(session, c.id);
-            const localMsgs = cloudMsgs.map((m) => ({
-              role: m.role,
-              content: m.content,
-              ...(m.attachment_name
-                ? { attachmentName: m.attachment_name, attachmentText: m.attachment_text }
-                : {}),
-            }));
-            await window.storage
-              .set(conversationMessagesKey(c.id), JSON.stringify(localMsgs))
-              .catch(() => {});
-          }
-
-          if (newFromCloud.length > 0) {
-            setConversations((prev) => {
-              const merged = [
-                ...prev,
-                ...newFromCloud.map((c) => ({
-                  id: c.id,
-                  title: c.title,
-                  updatedAt: new Date(c.updated_at).getTime(),
-                  manuallyTitled: true, // don't let local auto-titling touch a synced title
-                })),
-              ];
-              window.storage.set(CONVERSATIONS_KEY, JSON.stringify(merged)).catch(() => {});
-              return merged;
-            });
-          }
-        } else if (conversations.length > 0) {
-          // First-ever login for this account — adopt existing local chats.
-          for (const c of conversations) {
-            await cloudUpsertConversation(session, c);
-            let msgs = [];
-            try {
-              const result = await window.storage.get(conversationMessagesKey(c.id));
-              if (result?.value) msgs = JSON.parse(result.value);
-            } catch {
-              // Nothing saved for this conversation yet — fine, sync an empty set.
-            }
-            await cloudSyncMessages(session, c.id, msgs);
-          }
+        for (const conversation of newFromCloud) {
+          const cloudMsgs = await fetchCloudMessages(session, conversation.id);
+          if (cancelled) return;
+          const localMsgs = cloudMsgs.map((message) => ({
+            role: message.role,
+            content: message.content,
+            ...(message.attachment_name
+              ? { attachmentName: message.attachment_name, attachmentText: message.attachment_text }
+              : {}),
+          }));
+          await workspaceStorage.set(conversationMessagesKey(conversation.id), JSON.stringify(localMsgs));
         }
+
+        if (cancelled) return;
+        if (newFromCloud.length > 0) {
+          setConversations((previous) => {
+            const merged = [...previous, ...newFromCloud.map((conversation) => ({
+              id: conversation.id,
+              title: conversation.title,
+              updatedAt: new Date(conversation.updated_at).getTime(),
+              manuallyTitled: true,
+            }))];
+            workspaceStorage.set(CONVERSATIONS_KEY, JSON.stringify(merged)).catch(() => {});
+            return merged;
+          });
+        }
+        if (!cancelled) setCloudReadyUserId(session.userId);
       } catch {
-        // Sync is best-effort. If it fails (offline, etc.) the app keeps
-        // working fine from local storage — nothing here is required
-        // for the app to function.
+        if (!cancelled) {
+          cloudSyncedUserRef.current = null;
+          setCloudReadyUserId(null);
+          setError({ message: "Cloud sync is temporarily unavailable. Your conversations remain saved on this device." });
+        }
       }
     }
 
     bootstrapCloudSync();
-  }, [session, loaded]);
+    return () => { cancelled = true; };
+  }, [session, loaded, loadedWorkspaceId]);
 
   async function handleAuthSubmit(email, password) {
     setAuthError(null);
@@ -363,6 +355,9 @@ export default function ZynoraPrime() {
             userId: data.user.id,
             email: data.user.email,
           };
+          setLoaded(false);
+          setLoadedWorkspaceId(null);
+          cloudSyncedUserRef.current = null;
           setSession(next);
           window.storage.set(SESSION_KEY, JSON.stringify(next)).catch(() => {});
           setAuthScreenOpen(false);
@@ -380,6 +375,9 @@ export default function ZynoraPrime() {
           userId: data.user.id,
           email: data.user.email,
         };
+        setLoaded(false);
+        setLoadedWorkspaceId(null);
+        cloudSyncedUserRef.current = null;
         setSession(next);
         window.storage.set(SESSION_KEY, JSON.stringify(next)).catch(() => {});
         setAuthScreenOpen(false);
@@ -391,32 +389,17 @@ export default function ZynoraPrime() {
     }
   }
 
-  // Logging out must wipe local conversation data too, not just the
-  // session — local storage isn't scoped per-account, it's just one
-  // shared bucket on this device. Without this, logging in as someone
-  // else would show the previous account's chats mixed in with (or
-  // instead of) the new one's, which is a real privacy problem, not
-  // just a cosmetic bug.
+  // Logout returns to the guest workspace without deleting account history.
   async function handleLogOut() {
-    for (const c of conversations) {
-      await window.storage.delete(conversationMessagesKey(c.id)).catch(() => {});
-    }
-    const freshId = genConversationId();
-    const fresh = [{ id: freshId, title: "New chat", updatedAt: Date.now() }];
-    setConversations(fresh);
-    setActiveId(freshId);
-    setMessages([]);
-    window.storage.set(CONVERSATIONS_KEY, JSON.stringify(fresh)).catch(() => {});
-    window.storage.set(ACTIVE_CONVERSATION_KEY, JSON.stringify(freshId)).catch(() => {});
-    window.storage.set(conversationMessagesKey(freshId), JSON.stringify([])).catch(() => {});
-
+    setLoaded(false);
+    setLoadedWorkspaceId(null);
     setSession(null);
-    window.storage.delete(SESSION_KEY).catch(() => {});
-    // Without this reset, logging back in (even as the same person)
-    // wouldn't re-pull from the cloud, since the ref would still
-    // remember this account as "already synced" from before — leaving
-    // the freshly-wiped local state with nothing in it.
+    setMessages([]);
+    setConversations([]);
+    setActiveId(null);
+    setError(null);
     cloudSyncedUserRef.current = null;
+    await window.storage.delete(SESSION_KEY).catch(() => {});
   }
 
   const palette = PALETTES[theme];
@@ -425,12 +408,14 @@ export default function ZynoraPrime() {
   // keystroke or message update.
   const styles = useMemo(() => getStyles(palette), [theme]);
 
-  // Load everything once on mount: settings, the conversation list, and
-  // the active conversation's messages. If no conversations exist yet
-  // but old single-chat data does (from before this feature existed),
-  // migrate it into a first conversation instead of losing it.
+  // Load the active identity's workspace after auth restoration and on every account change.
   useEffect(() => {
+    if (!authRestored) return;
+    let cancelled = false;
+
     async function load() {
+      setLoaded(false);
+      const owner = workspaceIdFor(session);
       try {
         const result = await window.storage.get(SETTINGS_KEY);
         if (result?.value) {
@@ -441,62 +426,72 @@ export default function ZynoraPrime() {
           if (saved.replyLanguage) setReplyLanguage(saved.replyLanguage);
         }
       } catch {
-        // No saved settings yet — expected on first run.
+        // Preferences are optional; defaults remain usable.
+      }
+
+      if (!session) {
+        try {
+          await migrateLegacyGuestWorkspace(window.storage, {
+            conversations: CONVERSATIONS_KEY,
+            activeConversation: ACTIVE_CONVERSATION_KEY,
+            legacyMessages: LEGACY_MESSAGES_KEY,
+            conversationMessagesKey,
+          });
+        } catch {
+          if (!cancelled) setError({ message: "Some older local conversations could not be migrated. Their original data has been preserved." });
+        }
       }
 
       let convList = [];
       try {
-        const result = await window.storage.get(CONVERSATIONS_KEY);
+        const result = await workspaceStorage.get(CONVERSATIONS_KEY);
         if (result?.value) convList = JSON.parse(result.value);
-      } catch {
-        // No conversation list yet — expected on first run.
-      }
+        if (!Array.isArray(convList)) convList = [];
+      } catch { convList = []; }
 
       let active = null;
       try {
-        const result = await window.storage.get(ACTIVE_CONVERSATION_KEY);
+        const result = await workspaceStorage.get(ACTIVE_CONVERSATION_KEY);
         if (result?.value) active = JSON.parse(result.value);
-      } catch {
-        // No active conversation saved yet.
-      }
+      } catch { active = null; }
 
       if (convList.length === 0) {
         let legacyMessages = [];
-        try {
-          const result = await window.storage.get(LEGACY_MESSAGES_KEY);
-          if (result?.value) legacyMessages = JSON.parse(result.value);
-        } catch {
-          // No legacy data — expected for a genuinely new user.
+        if (!session) {
+          try {
+            const result = await workspaceStorage.get(LEGACY_MESSAGES_KEY);
+            if (result?.value) legacyMessages = JSON.parse(result.value);
+          } catch { legacyMessages = []; }
         }
-
         const id = genConversationId();
         convList = [{ id, title: deriveTitle(legacyMessages), updatedAt: Date.now() }];
         active = id;
-        await window.storage
-          .set(conversationMessagesKey(id), JSON.stringify(legacyMessages))
-          .catch(() => {});
-        await window.storage.set(CONVERSATIONS_KEY, JSON.stringify(convList)).catch(() => {});
-        await window.storage.set(ACTIVE_CONVERSATION_KEY, JSON.stringify(active)).catch(() => {});
-        setMessages(legacyMessages);
-      } else {
-        if (!active || !convList.some((c) => c.id === active)) active = convList[0].id;
-        let msgs = [];
-        try {
-          const result = await window.storage.get(conversationMessagesKey(active));
-          if (result?.value) msgs = JSON.parse(result.value);
-        } catch {
-          // Shouldn't normally happen (the conversation is in the list),
-          // but fall back to an empty chat rather than crashing.
-        }
-        setMessages(msgs);
+        await workspaceStorage.set(conversationMessagesKey(id), JSON.stringify(legacyMessages)).catch(() => {});
+        await workspaceStorage.set(CONVERSATIONS_KEY, JSON.stringify(convList)).catch(() => {});
+        await workspaceStorage.set(ACTIVE_CONVERSATION_KEY, JSON.stringify(active)).catch(() => {});
+      } else if (!active || !convList.some((conversation) => conversation.id === active)) {
+        active = convList[0].id;
       }
 
+      let activeMessages = [];
+      try {
+        const result = await workspaceStorage.get(conversationMessagesKey(active));
+        if (result?.value) activeMessages = JSON.parse(result.value);
+      } catch { activeMessages = []; }
+
+      if (cancelled) return;
       setConversations(convList);
       setActiveId(active);
+      setMessages(activeMessages);
+      setInput("");
+      setPendingAttachment(null);
+      setLoadedWorkspaceId(owner);
       setLoaded(true);
     }
+
     load();
-  }, []);
+    return () => { cancelled = true; };
+  }, [authRestored, session?.userId]);
 
   // Save the active conversation's messages whenever they change, and
   // keep that conversation's title/timestamp in the list up to date
@@ -509,7 +504,7 @@ export default function ZynoraPrime() {
   // The final save happens naturally once streaming finishes and status
   // flips back to "idle".
   useEffect(() => {
-    if (!loaded || !activeId || status === "streaming") return;
+    if (!loaded || !activeId || loadedWorkspaceId !== workspaceIdFor(session) || status === "streaming") return;
     // Base64 image data can be several MB per message — persisting that
     // to localStorage forever risks filling the browser's storage quota
     // entirely, which would silently break saving for every conversation,
@@ -517,7 +512,7 @@ export default function ZynoraPrime() {
     // so a reloaded image message still shows something sensible; the
     // heavy `imageData` only lives in memory for the current session.
     const messagesToStore = messages.map(({ imageData, ...rest }) => rest);
-    window.storage.set(conversationMessagesKey(activeId), JSON.stringify(messagesToStore)).catch(() => {});
+    workspaceStorage.set(conversationMessagesKey(activeId), JSON.stringify(messagesToStore)).catch(() => {});
     setConversations((prev) => {
       const updated = prev.map((c) =>
         c.id === activeId && !c.manuallyTitled
@@ -526,22 +521,24 @@ export default function ZynoraPrime() {
           ? { ...c, updatedAt: Date.now() }
           : c
       );
-      window.storage.set(CONVERSATIONS_KEY, JSON.stringify(updated)).catch(() => {});
+      workspaceStorage.set(CONVERSATIONS_KEY, JSON.stringify(updated)).catch(() => {});
 
       // Push to the cloud too, if signed in and online. Best-effort —
       // the local storage writes above are the actual safety net; this
       // just keeps the account's copy current when possible.
-      if (session && isOnline) {
+      if (session && isOnline && cloudReadyUserId === session.userId) {
         const activeConv = updated.find((c) => c.id === activeId);
         if (activeConv) {
           cloudUpsertConversation(session, activeConv);
-          cloudSyncMessages(session, activeId, messages);
+          cloudSyncMessages(session, activeId, messages).catch((syncError) => {
+            setError({ message: syncError.message || "Cloud backup couldn't be updated. Your local conversation remains saved." });
+          });
         }
       }
 
       return updated;
     });
-  }, [messages, loaded, activeId, status, session, isOnline]);
+  }, [messages, loaded, loadedWorkspaceId, activeId, status, session, isOnline, workspaceStorage, cloudReadyUserId]);
 
   // Save settings (theme + profile name + data saver + reply language) whenever they change.
   useEffect(() => {
@@ -554,7 +551,7 @@ export default function ZynoraPrime() {
   // Streams a reply into messages[index] one token at a time. Shared by
   // both sending a new message and regenerating an old one, so retry
   // logic and error handling only need to exist once. `apiHistory` is
-  // what gets sent to Claude; `index` is where the streamed reply lands
+  // what gets sent to the AI service; `index` is where the streamed reply lands
   // in the messages array (kept stable across the whole stream so
   // updates never race with re-renders).
   function runStream(apiHistory, index) {
@@ -609,7 +606,7 @@ export default function ZynoraPrime() {
           return copy;
         });
       })
-      .catch(() => {
+      .catch((err) => {
         setStatus("idle");
         // Mark whatever partial text arrived as no-longer-streaming rather
         // than discarding it — if the connection dropped mid-reply, the
@@ -621,7 +618,7 @@ export default function ZynoraPrime() {
           return copy;
         });
         setError({
-          message: "Couldn't reach Zynora Prime. Check your connection and try again.",
+          message: friendlyChatError(err, navigator.onLine),
           isOffline: !navigator.onLine,
           retry: () => {
             setMessages((prev) => {
@@ -696,10 +693,10 @@ export default function ZynoraPrime() {
   //
   // Honest tradeoff: image uploads work against this app's whole
   // data-saver philosophy — a photo is much heavier than any text file
-  // we support. The size cap below (4MB) is deliberately tight to keep
+  // we support. The size cap below (2.25MB) is deliberately tight to keep
   // that cost bounded, not just an arbitrary technical limit.
   const IMAGE_EXTENSIONS = ["png", "jpg", "jpeg", "webp", "gif"];
-  const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+  const MAX_IMAGE_BYTES = 2.25 * 1024 * 1024;
 
   async function handleFileSelected(file) {
     setAttachError(null);
@@ -708,7 +705,7 @@ export default function ZynoraPrime() {
 
     if (IMAGE_EXTENSIONS.includes(ext)) {
       if (file.size > MAX_IMAGE_BYTES) {
-        setAttachError("That image is too large (max 4MB) — try a smaller photo or a screenshot.");
+        setAttachError("That image is too large (max 2.25MB) — try a smaller photo or a screenshot.");
         return;
       }
       try {
@@ -824,11 +821,11 @@ export default function ZynoraPrime() {
     const newConv = { id, title: "New chat", updatedAt: Date.now() };
     setConversations((prev) => {
       const updated = [newConv, ...prev];
-      window.storage.set(CONVERSATIONS_KEY, JSON.stringify(updated)).catch(() => {});
+      workspaceStorage.set(CONVERSATIONS_KEY, JSON.stringify(updated)).catch(() => {});
       return updated;
     });
     setActiveId(id);
-    window.storage.set(ACTIVE_CONVERSATION_KEY, JSON.stringify(id)).catch(() => {});
+    workspaceStorage.set(ACTIVE_CONVERSATION_KEY, JSON.stringify(id)).catch(() => {});
     setMessages([]);
     setInput("");
     setError(null);
@@ -840,22 +837,34 @@ export default function ZynoraPrime() {
       setSidebarOpen(false);
       return;
     }
+
+    // Read first, then update the active ID and messages together. Updating
+    // activeId before the read completes lets the autosave effect write the
+    // previous conversation's messages under the newly selected ID.
+    const owner = loadedWorkspaceId;
+    let nextMessages = [];
+    try {
+      const result = await workspaceStorage.get(conversationMessagesKey(id));
+      nextMessages = result?.value ? JSON.parse(result.value) : [];
+      if (!Array.isArray(nextMessages)) nextMessages = [];
+    } catch {
+      nextMessages = [];
+    }
+
+    // Ignore a late read if authentication/workspace changed while it waited.
+    if (!loaded || owner !== loadedWorkspaceId || owner !== workspaceIdFor(session)) return;
+
     setActiveId(id);
-    window.storage.set(ACTIVE_CONVERSATION_KEY, JSON.stringify(id)).catch(() => {});
+    setMessages(nextMessages);
+    workspaceStorage.set(ACTIVE_CONVERSATION_KEY, JSON.stringify(id)).catch(() => {});
     setInput("");
     setError(null);
-    try {
-      const result = await window.storage.get(conversationMessagesKey(id));
-      setMessages(result?.value ? JSON.parse(result.value) : []);
-    } catch {
-      setMessages([]);
-    }
     setSidebarOpen(false);
   }
 
   async function handleDeleteConversation(id) {
     const remaining = conversations.filter((c) => c.id !== id);
-    window.storage.delete(conversationMessagesKey(id)).catch(() => {});
+    workspaceStorage.delete(conversationMessagesKey(id)).catch(() => {});
     if (session) cloudDeleteConversation(session, id);
 
     if (remaining.length === 0) {
@@ -863,19 +872,19 @@ export default function ZynoraPrime() {
       const newId = genConversationId();
       const fresh = [{ id: newId, title: "New chat", updatedAt: Date.now() }];
       setConversations(fresh);
-      window.storage.set(CONVERSATIONS_KEY, JSON.stringify(fresh)).catch(() => {});
+      workspaceStorage.set(CONVERSATIONS_KEY, JSON.stringify(fresh)).catch(() => {});
       setActiveId(newId);
-      window.storage.set(ACTIVE_CONVERSATION_KEY, JSON.stringify(newId)).catch(() => {});
+      workspaceStorage.set(ACTIVE_CONVERSATION_KEY, JSON.stringify(newId)).catch(() => {});
       setMessages([]);
     } else {
       setConversations(remaining);
-      window.storage.set(CONVERSATIONS_KEY, JSON.stringify(remaining)).catch(() => {});
+      workspaceStorage.set(CONVERSATIONS_KEY, JSON.stringify(remaining)).catch(() => {});
       if (id === activeId) {
         const nextActive = remaining[0].id;
         setActiveId(nextActive);
-        window.storage.set(ACTIVE_CONVERSATION_KEY, JSON.stringify(nextActive)).catch(() => {});
+        workspaceStorage.set(ACTIVE_CONVERSATION_KEY, JSON.stringify(nextActive)).catch(() => {});
         try {
-          const result = await window.storage.get(conversationMessagesKey(nextActive));
+          const result = await workspaceStorage.get(conversationMessagesKey(nextActive));
           setMessages(result?.value ? JSON.parse(result.value) : []);
         } catch {
           setMessages([]);
@@ -894,7 +903,7 @@ export default function ZynoraPrime() {
       const updated = prev.map((c) =>
         c.id === id ? { ...c, title: trimmed, manuallyTitled: true } : c
       );
-      window.storage.set(CONVERSATIONS_KEY, JSON.stringify(updated)).catch(() => {});
+      workspaceStorage.set(CONVERSATIONS_KEY, JSON.stringify(updated)).catch(() => {});
       if (session) {
         const renamed = updated.find((c) => c.id === id);
         if (renamed) cloudUpsertConversation(session, renamed);
@@ -962,12 +971,21 @@ export default function ZynoraPrime() {
     window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank");
   }
 
+  if (!loaded) {
+    return (
+      <div role="status" aria-live="polite" style={{ minHeight: "100vh", display: "grid", placeItems: "center", background: palette.bg, color: palette.text }}>
+        Loading your workspace…
+      </div>
+    );
+  }
+
   return (
     <div style={styles.app}>
       <GlobalStyles palette={palette} dataSaver={dataSaver} />
       <Header
         styles={styles}
         isOnline={isOnline}
+        status={status}
         onOpenSidebar={() => {
           setSettingsOpen(false);
           setSidebarOpen(true);

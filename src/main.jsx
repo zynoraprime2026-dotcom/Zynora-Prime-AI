@@ -3,14 +3,10 @@ import ReactDOM from "react-dom/client";
 import App from "./App.jsx";
 
 // ============================================================
-// window.storage shim
-// App.jsx was originally built to run inside a Claude.ai artifact,
-// which provides a built-in `window.storage` API (get/set/delete/list)
-// backed by Anthropic's servers. That API doesn't exist in a normal
-// deployed website, so this shim recreates the exact same interface
-// using the browser's built-in localStorage instead. Because the
-// shapes match, App.jsx didn't need any of its ~40 window.storage
-// call sites changed — this one shim is the entire adaptation.
+// window.storage compatibility layer
+// The app uses this small interface for local browser storage.
+// It does not replace server-side identity, access control, or
+// a future shared workspace service.
 // ============================================================
 window.storage = {
   async get(key) {
@@ -32,41 +28,90 @@ window.storage = {
   },
 };
 
-// Catches errors that happen before/during React's first render and
-// shows them directly on the page as plain text, instead of a silent
-// blank screen. This matters a lot for debugging on mobile, where
-// there's no easy way to open a JS console to see what actually failed.
-function showFatalError(err) {
-  const root = document.getElementById("root");
-  if (root) {
-    root.innerHTML =
-      '<pre style="color:#ff6b6b;background:#0B0E1A;padding:20px;white-space:pre-wrap;font-size:13px;line-height:1.5;font-family:monospace;margin:0;min-height:100vh;box-sizing:border-box;">' +
-      "Zynora Prime failed to start:\n\n" +
-      (err?.stack || err?.message || String(err)) +
-      "</pre>";
+// Keep technical exception details out of the visible interface.
+// A React boundary handles render failures without exposing stack
+// traces, paths, tokens, or other diagnostic information to visitors.
+class AppErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false };
+  }
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  componentDidCatch(error, info) {
+    // Diagnostic output stays in the browser console for development.
+    console.error("Zynora Prime interface error", error, info);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <main
+          role="alert"
+          style={{
+            minHeight: "100vh",
+            display: "grid",
+            placeContent: "center",
+            padding: 24,
+            background: "#F8FAFC",
+            color: "#172033",
+            fontFamily: "Inter, sans-serif",
+            textAlign: "center",
+          }}
+        >
+          <h1 style={{ fontSize: 20 }}>Zynora Prime couldn't load this screen.</h1>
+          <p style={{ maxWidth: 440, lineHeight: 1.6 }}>
+            Please refresh the page. If the problem continues, try again later or contact support.
+          </p>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            style={{
+              justifySelf: "center",
+              padding: "10px 16px",
+              border: 0,
+              borderRadius: 8,
+              background: "#2563EB",
+              color: "#FFFFFF",
+              font: "inherit",
+              cursor: "pointer",
+            }}
+          >
+            Refresh page
+          </button>
+        </main>
+      );
+    }
+    return this.props.children;
   }
 }
 
-window.addEventListener("error", (e) => showFatalError(e.error || e.message));
-window.addEventListener("unhandledrejection", (e) => showFatalError(e.reason));
+// Global events are diagnostic signals, not a reason to destroy the
+// entire interface. React render errors are handled by AppErrorBoundary.
+window.addEventListener("error", (event) => {
+  console.error("Zynora Prime runtime error", event.error || event.message);
+});
+window.addEventListener("unhandledrejection", (event) => {
+  console.error("Zynora Prime asynchronous error", event.reason);
+});
 
-try {
-  ReactDOM.createRoot(document.getElementById("root")).render(
-    <React.StrictMode>
+ReactDOM.createRoot(document.getElementById("root")).render(
+  <React.StrictMode>
+    <AppErrorBoundary>
       <App />
-    </React.StrictMode>
-  );
-} catch (err) {
-  showFatalError(err);
-}
+    </AppErrorBoundary>
+  </React.StrictMode>
+);
 
-// Registering the service worker enables offline app-shell loading and
-// is required for the browser to consider the app installable. Wrapped
-// in a feature check + try/catch since older browsers may not support
-// it at all — the app works fine without it, just without those two
-// perks.
+// Registering the service worker enables offline app-shell loading.
+// The app remains usable when service workers are unavailable.
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js").catch(() => {});
+    navigator.serviceWorker.register("/sw.js").catch((error) => {
+      console.warn("Zynora Prime offline support could not be enabled.", error);
+    });
   });
 }

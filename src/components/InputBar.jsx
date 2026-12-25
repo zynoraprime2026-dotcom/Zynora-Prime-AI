@@ -161,7 +161,7 @@ export function InputBar({
         </div>
       )}
 
-      <div style={styles.inputBar}>
+      <div className="zp-composer" style={styles.inputBar}>
         <input
           ref={fileInputRef}
           type="file"
@@ -184,7 +184,9 @@ export function InputBar({
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder={listening ? "Listening… speak now" : "Message Zynora Prime..."}
+          placeholder={listening ? "Listening… speak now" : "Message Zynora Prime…"}
+          aria-label="Message Zynora Prime"
+          aria-describedby="zp-composer-hint"
           rows={1}
           style={styles.textarea}
         />
@@ -228,11 +230,13 @@ export function InputBar({
           }}
           disabled={!canSend}
           onClick={onSend}
-          aria-label="Send"
+          aria-label="Send message"
+          title="Send message"
         >
           <ArrowUp size={17} color={styles.palette.accentText} />
         </button>
       </div>
+      <div id="zp-composer-hint" className="zp-composer-hint">Enter to send · Shift + Enter for a new line</div>
     </div>
   );
 }

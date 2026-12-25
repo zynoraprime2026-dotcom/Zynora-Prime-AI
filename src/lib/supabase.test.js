@@ -1,0 +1,88 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { cloudSyncMessages } from "./supabase.js";
+
+const session = { userId: "user-1", accessToken: "token" };
+const conversationId = "00000000-0000-4000-8000-000000000001";
+const message = (role, content) => ({ role, content });
+
+function response(body, ok = true) {
+  return { ok, async json() { return body; } };
+}
+
+test("cloud sync appends only missing messages and never issues DELETE", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, options = {}) => {
+    calls.push({ url: String(url), method: options.method || "GET", body: options.body });
+    if ((options.method || "GET") === "GET") return response([{ role: "user", content: "hello", attachment_name: null, attachment_text: null }]);
+    return response(null);
+  };
+
+  try {
+    const result = await cloudSyncMessages(session, conversationId, [
+      message("user", "hello"),
+      message("assistant", "hi"),
+      message("user", ""), // streaming placeholder must not be persisted
+    ]);
+    assert.deepEqual(result, { synced: true, added: 1 });
+    assert.equal(calls.some((call) => call.method === "DELETE"), false);
+    assert.equal(calls.filter((call) => call.method === "POST").length, 1);
+    const inserted = JSON.parse(calls.find((call) => call.method === "POST").body);
+    assert.deepEqual(inserted.map((item) => item.content), ["hi"]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("cloud sync refuses divergent histories without changing remote messages", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (_url, options = {}) => {
+    calls.push(options.method || "GET");
+    return response([{ role: "user", content: "different", attachment_name: null, attachment_text: null }]);
+  };
+
+  try {
+    await assert.rejects(
+      cloudSyncMessages(session, conversationId, [message("user", "local")]),
+      /differs from this device/
+    );
+    assert.deepEqual(calls, ["GET"]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("cloud sync does not truncate a longer remote history", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (_url, options = {}) => {
+    calls.push(options.method || "GET");
+    return response([
+      { role: "user", content: "hello", attachment_name: null, attachment_text: null },
+      { role: "assistant", content: "newer remote reply", attachment_name: null, attachment_text: null },
+    ]);
+  };
+
+  try {
+    const result = await cloudSyncMessages(session, conversationId, [message("user", "hello")]);
+    assert.deepEqual(result, { synced: false, reason: "cloud-ahead" });
+    assert.deepEqual(calls, ["GET"]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("cloud sync reports read failures instead of silently continuing", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => response(null, false);
+  try {
+    await assert.rejects(
+      cloudSyncMessages(session, conversationId, [message("user", "hello")]),
+      /couldn't be checked/
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

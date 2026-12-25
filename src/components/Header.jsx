@@ -1,27 +1,47 @@
-import { Menu, Settings } from "lucide-react";
+import { Menu, Settings, Sparkles, Wifi, WifiOff, LoaderCircle } from "lucide-react";
 
-export function Header({ styles, isOnline, onOpenSidebar, onOpenSettings }) {
+export function Header({ styles, isOnline, status, onOpenSidebar, onOpenSettings }) {
   return (
-    <div className="zp-header" style={styles.header}>
-      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-        <button style={styles.iconButton} aria-label="Open chat list" onClick={onOpenSidebar}>
-          <Menu size={18} color={styles.palette.textMuted} />
+    <header className="zp-header" style={styles.header}>
+      <div className="zp-header-brand">
+        <button
+          className="zp-header-icon"
+          style={styles.iconButton}
+          aria-label="Open conversation history"
+          onClick={onOpenSidebar}
+        >
+          <Menu size={19} strokeWidth={1.8} color={styles.palette.textMuted} />
         </button>
-        <div>
-          <div style={styles.brand}>
-            ZYNORA <span style={{ color: styles.palette.accent }}>PRIME</span>
-          </div>
-          <div style={styles.tagline}>The Intelligence with Purpose</div>
+        <div className="zp-brand-mark" aria-hidden="true">
+          <Sparkles size={19} strokeWidth={1.8} />
         </div>
-        {!isOnline && (
-          <span style={styles.offlineBadge} title="No internet connection">
-            Offline
-          </span>
-        )}
+        <div className="zp-brand-copy">
+          <div className="zp-brand-name">
+            Zynora <span>Prime</span>
+          </div>
+          <div className="zp-brand-caption">Intelligence with purpose</div>
+        </div>
       </div>
-      <button style={styles.iconButton} aria-label="Open settings" onClick={onOpenSettings}>
-        <Settings size={18} color={styles.palette.textMuted} />
-      </button>
-    </div>
+
+      <div className="zp-header-actions">
+        <span
+          className={`zp-connection ${status === "streaming" ? "is-busy" : isOnline ? "is-online" : "is-offline"}`}
+          role="status"
+          title={status === "streaming" ? "Zynora Prime is processing your message." : "This indicator shows your device internet connection, not AI service availability."}
+          aria-live="polite"
+        >
+          {status === "streaming" ? <LoaderCircle className="zp-status-spin" size={13} /> : isOnline ? <Wifi size={13} /> : <WifiOff size={13} />}
+          <span>{status === "streaming" ? "Responding" : isOnline ? "Online" : "Offline"}</span>
+        </span>
+        <button
+          className="zp-header-icon"
+          style={styles.iconButton}
+          aria-label="Open settings"
+          onClick={onOpenSettings}
+        >
+          <Settings size={18} strokeWidth={1.8} color={styles.palette.textMuted} />
+        </button>
+      </div>
+    </header>
   );
 }

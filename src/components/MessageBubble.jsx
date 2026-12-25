@@ -77,6 +77,19 @@ export function MessageBubble({ styles, role, content, streaming, attachmentName
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
     >
+      <div
+        className="zp-msg-sender"
+        style={{
+          color: styles.palette.textMuted,
+          fontSize: 10.5,
+          fontWeight: 600,
+          letterSpacing: "0.025em",
+          margin: role === "user" ? "0 3px 5px 0" : "0 3px 5px",
+          textAlign: role === "user" ? "right" : "left",
+        }}
+      >
+        {role === "user" ? "You" : "Zynora Prime"}
+      </div>
       {attachmentName && (
         <div style={styles.attachmentChip}>
           {isImage && imageData ? (

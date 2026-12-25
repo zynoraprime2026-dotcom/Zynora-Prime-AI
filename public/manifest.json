@@ -4,9 +4,8 @@
   "description": "AI chat assistant built for real-world mobile connections — streaming replies, offline resilience, and a lite mode for slower or costlier data.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#0B0E1A",
-  "theme_color": "#0B0E1A",
-  "orientation": "portrait",
+  "background_color": "#F8FAFC",
+  "theme_color": "#F8FAFC",
   "icons": [
     {
       "src": "/icon-192.png",
