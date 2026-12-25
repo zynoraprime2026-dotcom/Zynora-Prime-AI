@@ -202,9 +202,9 @@ export default function ZynoraPrime() {
     }
   }, [isOnline, error]);
 
-  // ---- Account (Supabase auth) — separate from the local chat state
-  // above. Signing in doesn't yet change where chats are stored; that's
-  // the next step once login itself is confirmed working.
+  // ---- Account (Supabase auth) — separate from chat presentation.
+  // Each identity loads its own local workspace; signed-in workspaces also
+  // bootstrap from that account's cloud copy before cloud writes are enabled.
   // { accessToken, refreshToken, expiresAt, userId, email } | null
   const [session, setSession] = useState(null);
   const [authRestored, setAuthRestored] = useState(false);
@@ -283,10 +283,13 @@ export default function ZynoraPrime() {
   // Pull only this account's cloud conversations into its isolated local workspace.
   // Guest conversations are never silently imported into a new account.
   const cloudSyncedUserRef = useRef(null);
+  // Cloud writes stay paused until this account's initial cloud bootstrap has completed.
+  const [cloudReadyUserId, setCloudReadyUserId] = useState(null);
   useEffect(() => {
     if (!session || !loaded || loadedWorkspaceId !== workspaceIdFor(session)) return;
     if (cloudSyncedUserRef.current === session.userId) return;
     cloudSyncedUserRef.current = session.userId;
+    setCloudReadyUserId(null);
     let cancelled = false;
 
     async function bootstrapCloudSync() {
@@ -322,9 +325,11 @@ export default function ZynoraPrime() {
             return merged;
           });
         }
+        if (!cancelled) setCloudReadyUserId(session.userId);
       } catch {
         if (!cancelled) {
           cloudSyncedUserRef.current = null;
+          setCloudReadyUserId(null);
           setError({ message: "Cloud sync is temporarily unavailable. Your conversations remain saved on this device." });
         }
       }
@@ -521,7 +526,7 @@ export default function ZynoraPrime() {
       // Push to the cloud too, if signed in and online. Best-effort —
       // the local storage writes above are the actual safety net; this
       // just keeps the account's copy current when possible.
-      if (session && isOnline) {
+      if (session && isOnline && cloudReadyUserId === session.userId) {
         const activeConv = updated.find((c) => c.id === activeId);
         if (activeConv) {
           cloudUpsertConversation(session, activeConv);
@@ -531,7 +536,7 @@ export default function ZynoraPrime() {
 
       return updated;
     });
-  }, [messages, loaded, loadedWorkspaceId, activeId, status, session, isOnline, workspaceStorage]);
+  }, [messages, loaded, loadedWorkspaceId, activeId, status, session, isOnline, workspaceStorage, cloudReadyUserId]);
 
   // Save settings (theme + profile name + data saver + reply language) whenever they change.
   useEffect(() => {
