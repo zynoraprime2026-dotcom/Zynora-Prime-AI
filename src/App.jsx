@@ -530,7 +530,9 @@ export default function ZynoraPrime() {
         const activeConv = updated.find((c) => c.id === activeId);
         if (activeConv) {
           cloudUpsertConversation(session, activeConv);
-          cloudSyncMessages(session, activeId, messages);
+          cloudSyncMessages(session, activeId, messages).catch((syncError) => {
+            setError({ message: syncError.message || "Cloud backup couldn't be updated. Your local conversation remains saved." });
+          });
         }
       }
 
