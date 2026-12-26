@@ -208,6 +208,10 @@ export default function ZynoraPrime() {
   // bootstrap from that account's cloud copy before cloud writes are enabled.
   // { accessToken, refreshToken, expiresAt, userId, email } | null
   const [session, setSession] = useState(null);
+  // Async cloud work may finish after logout or account replacement. Keep the
+  // exact session object current so stale completions cannot update this UI.
+  const currentSessionRef = useRef(session);
+  currentSessionRef.current = session;
   const [authRestored, setAuthRestored] = useState(false);
   const [loadedWorkspaceId, setLoadedWorkspaceId] = useState(null);
   const workspaceStorage = useMemo(() => createWorkspaceStorage(window.storage, session), [session?.userId]);
@@ -319,6 +323,7 @@ export default function ZynoraPrime() {
           } catch {
             throw new Error("Local conversation history couldn't be read safely.");
           }
+          if (cancelled) return;
 
           const reconciled = reconcileCloudMessages(localMsgs, cloudMsgs);
           if (reconciled.status === "cloud-ahead") {
@@ -326,6 +331,7 @@ export default function ZynoraPrime() {
               conversationMessagesKey(conversation.id),
               JSON.stringify(reconciled.messages)
             );
+            if (cancelled) return;
             if (activeId === conversation.id) setMessages(reconciled.messages);
           } else if (reconciled.status === "conflict") {
             hasHistoryConflict = true;
@@ -565,7 +571,11 @@ export default function ZynoraPrime() {
         const activeConv = updated.find((c) => c.id === activeId);
         if (activeConv) {
           cloudUpsertConversation(session, activeConv);
-          cloudSyncMessages(session, activeId, messages).catch((syncError) => {
+          const syncSession = session;
+          cloudSyncMessages(syncSession, activeId, messages).catch((syncError) => {
+            // A request from a previous login must not surface errors in a
+            // different account's workspace after an account switch/logout.
+            if (currentSessionRef.current !== syncSession) return;
             setError({ message: syncError.message || "Cloud backup couldn't be updated. Your local conversation remains saved." });
           });
         }
