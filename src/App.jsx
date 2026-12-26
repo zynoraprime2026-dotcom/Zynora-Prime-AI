@@ -22,6 +22,7 @@ import {
   fetchCloudMessages,
   cloudUpsertConversation,
   cloudSyncMessages,
+  reconcileCloudMessages,
   cloudDeleteConversation,
 } from "./lib/supabase";
 import { genConversationId, deriveTitle } from "./lib/utils";
@@ -297,32 +298,60 @@ export default function ZynoraPrime() {
         const cloudConvs = await fetchCloudConversations(session);
         if (cancelled) return;
         const localIds = new Set(conversations.map((conversation) => conversation.id));
-        const newFromCloud = cloudConvs.filter((conversation) => !localIds.has(conversation.id));
+        const cloudOnlyConversations = cloudConvs.filter((conversation) => !localIds.has(conversation.id));
+        const restoredConversations = [];
+        let hasHistoryConflict = false;
 
-        for (const conversation of newFromCloud) {
+        // Reconcile every cloud conversation, not just conversations missing locally.
+        // Only prefix-compatible histories are merged; divergent histories stay local
+        // and are reported for review rather than silently overwriting either copy.
+        for (const conversation of cloudConvs) {
           const cloudMsgs = await fetchCloudMessages(session, conversation.id);
           if (cancelled) return;
-          const localMsgs = cloudMsgs.map((message) => ({
-            role: message.role,
-            content: message.content,
-            ...(message.attachment_name
-              ? { attachmentName: message.attachment_name, attachmentText: message.attachment_text }
-              : {}),
-          }));
-          await workspaceStorage.set(conversationMessagesKey(conversation.id), JSON.stringify(localMsgs));
-        }
 
-        if (cancelled) return;
-        if (newFromCloud.length > 0) {
-          setConversations((previous) => {
-            const merged = [...previous, ...newFromCloud.map((conversation) => ({
+          let localMsgs = [];
+          try {
+            const localResult = await workspaceStorage.get(conversationMessagesKey(conversation.id));
+            if (localResult?.value) {
+              localMsgs = JSON.parse(localResult.value);
+              if (!Array.isArray(localMsgs)) localMsgs = [];
+            }
+          } catch {
+            throw new Error("Local conversation history couldn't be read safely.");
+          }
+
+          const reconciled = reconcileCloudMessages(localMsgs, cloudMsgs);
+          if (reconciled.status === "cloud-ahead") {
+            await workspaceStorage.set(
+              conversationMessagesKey(conversation.id),
+              JSON.stringify(reconciled.messages)
+            );
+            if (activeId === conversation.id) setMessages(reconciled.messages);
+          } else if (reconciled.status === "conflict") {
+            hasHistoryConflict = true;
+          }
+
+          if (!localIds.has(conversation.id)) {
+            restoredConversations.push({
               id: conversation.id,
               title: conversation.title,
               updatedAt: new Date(conversation.updated_at).getTime(),
               manuallyTitled: true,
-            }))];
+            });
+          }
+        }
+
+        if (cancelled) return;
+        if (restoredConversations.length > 0) {
+          setConversations((previous) => {
+            const merged = [...previous, ...restoredConversations];
             workspaceStorage.set(CONVERSATIONS_KEY, JSON.stringify(merged)).catch(() => {});
             return merged;
+          });
+        }
+        if (hasHistoryConflict) {
+          setError({
+            message: "One or more conversations differ between this device and the cloud. Both copies were preserved; review is needed before those conversations can sync."
           });
         }
         if (!cancelled) setCloudReadyUserId(session.userId);
