@@ -1,4 +1,4 @@
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from "./constants";
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from "./constants.js";
 
 export async function supabaseSignUp(email, password) {
   const res = await fetch(`${SUPABASE_URL}/auth/v1/signup`, {
@@ -99,6 +99,41 @@ function sameCloudMessage(left, right) {
   const b = normalizeCloudMessage(right);
   return a.role === b.role && a.content === b.content &&
     a.attachment_name === b.attachment_name && a.attachment_text === b.attachment_text;
+}
+
+function cloudMessageToLocal(message) {
+  return {
+    role: message.role,
+    content: message.content || "",
+    ...(message.attachment_name ?? message.attachmentName
+      ? {
+          attachmentName: message.attachment_name ?? message.attachmentName,
+          attachmentText: message.attachment_text ?? message.attachmentText ?? null,
+        }
+      : {}),
+  };
+}
+
+// Reconcile two ordered histories without discarding either side's unique turns.
+// A prefix relationship is safe to resolve; divergent histories require review.
+export function reconcileCloudMessages(localMessages, cloudMessages) {
+  const local = Array.isArray(localMessages) ? localMessages : [];
+  const cloud = Array.isArray(cloudMessages) ? cloudMessages : [];
+  const sharedLength = Math.min(local.length, cloud.length);
+
+  for (let index = 0; index < sharedLength; index += 1) {
+    if (!sameCloudMessage(local[index], cloud[index])) {
+      return { messages: local, status: "conflict" };
+    }
+  }
+
+  if (cloud.length > local.length) {
+    return { messages: cloud.map(cloudMessageToLocal), status: "cloud-ahead" };
+  }
+  if (local.length > cloud.length) {
+    return { messages: local, status: "local-ahead" };
+  }
+  return { messages: local, status: "current" };
 }
 
 export async function cloudSyncMessages(session, conversationId, messages) {
