@@ -593,10 +593,9 @@ export default function ZynoraPrime() {
 
               const reconciled = reconcileCloudMessages(syncMessagesSnapshot, cloudMessages);
               if (reconciled.status === "cloud-ahead") {
-                await workspaceStorage.set(
-                  conversationMessagesKey(syncConversationId),
-                  JSON.stringify(reconciled.messages)
-                );
+                // Let the normal guarded save effect persist the merged state.
+                // Avoid an async storage write here that could finish after a
+                // newer local edit and replace it with this older snapshot.
                 if (
                   currentSessionRef.current === syncSession &&
                   latestActiveIdRef.current === syncConversationId &&
