@@ -62,6 +62,10 @@ export default function ZynoraPrime() {
   // Message history for the active conversation only:
   // [{ role: "user" | "assistant", content: string, streaming?: boolean }]
   const [messages, setMessages] = useState([]);
+  const latestMessagesRef = useRef(messages);
+  latestMessagesRef.current = messages;
+  const latestActiveIdRef = useRef(activeId);
+  latestActiveIdRef.current = activeId;
   // Current text in the input box
   const [input, setInput] = useState("");
   // "idle" while waiting for user input, "streaming" while a reply is arriving
@@ -572,12 +576,44 @@ export default function ZynoraPrime() {
         if (activeConv) {
           cloudUpsertConversation(session, activeConv);
           const syncSession = session;
-          cloudSyncMessages(syncSession, activeId, messages).catch((syncError) => {
-            // A request from a previous login must not surface errors in a
-            // different account's workspace after an account switch/logout.
-            if (currentSessionRef.current !== syncSession) return;
-            setError({ message: syncError.message || "Cloud backup couldn't be updated. Your local conversation remains saved." });
-          });
+          const syncConversationId = activeId;
+          const syncMessagesSnapshot = messages;
+          cloudSyncMessages(syncSession, syncConversationId, syncMessagesSnapshot)
+            .then(async (result) => {
+              if (result.reason !== "cloud-ahead") return;
+              // Another device has appended turns. Fetch its complete ordered
+              // history, then merge only if this exact local snapshot is still
+              // current; otherwise the next save cycle will retry safely.
+              const cloudMessages = await fetchCloudMessages(syncSession, syncConversationId);
+              if (
+                currentSessionRef.current !== syncSession ||
+                latestActiveIdRef.current !== syncConversationId ||
+                latestMessagesRef.current !== syncMessagesSnapshot
+              ) return;
+
+              const reconciled = reconcileCloudMessages(syncMessagesSnapshot, cloudMessages);
+              if (reconciled.status === "cloud-ahead") {
+                await workspaceStorage.set(
+                  conversationMessagesKey(syncConversationId),
+                  JSON.stringify(reconciled.messages)
+                );
+                if (
+                  currentSessionRef.current === syncSession &&
+                  latestActiveIdRef.current === syncConversationId &&
+                  latestMessagesRef.current === syncMessagesSnapshot
+                ) {
+                  setMessages(reconciled.messages);
+                }
+              } else if (reconciled.status === "conflict") {
+                setError({ message: "This conversation changed on another device. Both histories are preserved; review is needed before syncing." });
+              }
+            })
+            .catch((syncError) => {
+              // A request from a previous login must not surface errors in a
+              // different account's workspace after an account switch/logout.
+              if (currentSessionRef.current !== syncSession) return;
+              setError({ message: syncError.message || "Cloud backup couldn't be updated. Your local conversation remains saved." });
+            });
         }
       }
 
