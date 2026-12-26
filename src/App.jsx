@@ -66,6 +66,8 @@ export default function ZynoraPrime() {
   latestMessagesRef.current = messages;
   const latestActiveIdRef = useRef(activeId);
   latestActiveIdRef.current = activeId;
+  // A newer chat selection invalidates any slower, earlier storage read.
+  const conversationSwitchRequestRef = useRef(0);
   // Current text in the input box
   const [input, setInput] = useState("");
   // "idle" while waiting for user input, "streaming" while a reply is arriving
@@ -918,6 +920,9 @@ export default function ZynoraPrime() {
   }
 
   async function handleSwitchConversation(id) {
+    // Every selection, including a tap on the already-active chat, invalidates
+    // older reads. Otherwise a slow earlier selection could win after a newer one.
+    const requestId = ++conversationSwitchRequestRef.current;
     if (id === activeId) {
       setSidebarOpen(false);
       return;
@@ -936,8 +941,13 @@ export default function ZynoraPrime() {
       nextMessages = [];
     }
 
-    // Ignore a late read if authentication/workspace changed while it waited.
-    if (!loaded || owner !== loadedWorkspaceId || owner !== workspaceIdFor(session)) return;
+    // Ignore a late read if another chat was selected or the workspace changed.
+    if (
+      requestId !== conversationSwitchRequestRef.current ||
+      !loaded ||
+      owner !== loadedWorkspaceId ||
+      owner !== workspaceIdFor(session)
+    ) return;
 
     setActiveId(id);
     setMessages(nextMessages);
