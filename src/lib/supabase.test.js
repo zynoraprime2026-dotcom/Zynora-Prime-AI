@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cloudSyncMessages } from "./supabase.js";
+import { cloudSyncMessages, reconcileCloudMessages } from "./supabase.js";
 
 const session = { userId: "user-1", accessToken: "token" };
 const conversationId = "00000000-0000-4000-8000-000000000001";
@@ -85,4 +85,43 @@ test("cloud sync reports read failures instead of silently continuing", async ()
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test("reconciliation restores a longer cloud history when local history is its prefix", () => {
+  const result = reconcileCloudMessages(
+    [message("user", "hello")],
+    [
+      { role: "user", content: "hello", attachment_name: null, attachment_text: null },
+      { role: "assistant", content: "reply", attachment_name: null, attachment_text: null },
+    ]
+  );
+  assert.equal(result.status, "cloud-ahead");
+  assert.deepEqual(result.messages, [message("user", "hello"), message("assistant", "reply")]);
+});
+
+test("reconciliation keeps a longer local history when cloud history is its prefix", () => {
+  const local = [message("user", "hello"), message("assistant", "reply")];
+  const result = reconcileCloudMessages(local, [
+    { role: "user", content: "hello", attachment_name: null, attachment_text: null },
+  ]);
+  assert.equal(result.status, "local-ahead");
+  assert.deepEqual(result.messages, local);
+});
+
+test("reconciliation preserves local history when the two histories diverge", () => {
+  const local = [message("user", "local version")];
+  const result = reconcileCloudMessages(local, [
+    { role: "user", content: "cloud version", attachment_name: null, attachment_text: null },
+  ]);
+  assert.equal(result.status, "conflict");
+  assert.deepEqual(result.messages, local);
+});
+
+test("reconciliation recognizes identical histories", () => {
+  const local = [message("user", "hello")];
+  const result = reconcileCloudMessages(local, [
+    { role: "user", content: "hello", attachment_name: null, attachment_text: null },
+  ]);
+  assert.equal(result.status, "current");
+  assert.deepEqual(result.messages, local);
 });
