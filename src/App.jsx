@@ -286,6 +286,7 @@ export default function ZynoraPrime() {
   const cloudSyncedUserRef = useRef(null);
   // Cloud writes stay paused until this account's initial cloud bootstrap has completed.
   const [cloudReadyUserId, setCloudReadyUserId] = useState(null);
+  const [cloudBootstrapAttempt, setCloudBootstrapAttempt] = useState(0);
   useEffect(() => {
     if (!session || !loaded || loadedWorkspaceId !== workspaceIdFor(session)) return;
     if (cloudSyncedUserRef.current === session.userId) return;
@@ -298,7 +299,6 @@ export default function ZynoraPrime() {
         const cloudConvs = await fetchCloudConversations(session);
         if (cancelled) return;
         const localIds = new Set(conversations.map((conversation) => conversation.id));
-        const cloudOnlyConversations = cloudConvs.filter((conversation) => !localIds.has(conversation.id));
         const restoredConversations = [];
         let hasHistoryConflict = false;
 
@@ -359,14 +359,20 @@ export default function ZynoraPrime() {
         if (!cancelled) {
           cloudSyncedUserRef.current = null;
           setCloudReadyUserId(null);
-          setError({ message: "Cloud sync is temporarily unavailable. Your conversations remain saved on this device." });
+          setError({
+            message: "Cloud sync is temporarily unavailable. Your conversations remain saved on this device.",
+            retry: () => {
+              setError(null);
+              setCloudBootstrapAttempt((attempt) => attempt + 1);
+            },
+          });
         }
       }
     }
 
     bootstrapCloudSync();
     return () => { cancelled = true; };
-  }, [session, loaded, loadedWorkspaceId]);
+  }, [session, loaded, loadedWorkspaceId, cloudBootstrapAttempt]);
 
   async function handleAuthSubmit(email, password) {
     setAuthError(null);
