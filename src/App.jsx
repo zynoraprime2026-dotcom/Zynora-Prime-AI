@@ -341,7 +341,7 @@ export default function ZynoraPrime() {
               JSON.stringify(reconciled.messages)
             );
             if (cancelled) return;
-            if (activeId === conversation.id) setMessages(reconciled.messages);
+            if (latestActiveIdRef.current === conversation.id) setMessages(reconciled.messages);
           } else if (reconciled.status === "conflict") {
             hasHistoryConflict = true;
           }
