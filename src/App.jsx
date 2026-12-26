@@ -265,8 +265,11 @@ export default function ZynoraPrime() {
     if (!session) return;
     const msUntilRefresh = session.expiresAt - Date.now() - 60000;
     const timer = setTimeout(async () => {
+      // A refresh already in flight must not replace a newer login/session.
+      if (currentSessionRef.current !== session) return;
       try {
         const refreshed = await supabaseRefreshSession(session.refreshToken);
+        if (currentSessionRef.current !== session) return;
         const next = {
           accessToken: refreshed.access_token,
           refreshToken: refreshed.refresh_token,
@@ -277,6 +280,8 @@ export default function ZynoraPrime() {
         setSession(next);
         window.storage.set(SESSION_KEY, JSON.stringify(next)).catch(() => {});
       } catch {
+        // A failed refresh for an old session must not sign out a newer one.
+        if (currentSessionRef.current !== session) return;
         // Refresh token expired or was revoked — sign out cleanly instead
         // of leaving a broken session sitting around.
         setLoaded(false);
