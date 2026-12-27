@@ -990,7 +990,9 @@ export default function ZynoraPrime() {
     try {
       const result = await workspaceStorage.get(conversationMessagesKey(id));
       nextMessages = result?.value ? JSON.parse(result.value) : [];
-      if (!Array.isArray(nextMessages)) nextMessages = [];
+      if (!Array.isArray(nextMessages)) {
+        throw new Error("Invalid conversation history");
+      }
     } catch {
       // Do not turn a failed read into an apparently empty conversation.
       if (
