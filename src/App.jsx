@@ -332,7 +332,9 @@ export default function ZynoraPrime() {
             const localResult = await workspaceStorage.get(conversationMessagesKey(conversation.id));
             if (localResult?.value) {
               localMsgs = JSON.parse(localResult.value);
-              if (!Array.isArray(localMsgs)) localMsgs = [];
+              if (!Array.isArray(localMsgs)) {
+                throw new Error("Invalid local conversation history");
+              }
             }
           } catch {
             throw new Error("Local conversation history couldn't be read safely.");
