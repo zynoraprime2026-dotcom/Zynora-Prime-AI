@@ -75,6 +75,8 @@ export default function ZynoraPrime() {
   // True once the initial load from storage finishes, so we don't
   // overwrite saved history/settings with the empty initial state.
   const [loaded, setLoaded] = useState(false);
+  const [workspaceLoadError, setWorkspaceLoadError] = useState(null);
+  const [workspaceLoadAttempt, setWorkspaceLoadAttempt] = useState(0);
   // { message: string, retry: () => void } | null
   const [error, setError] = useState(null);
   // "dark" | "light"
@@ -483,6 +485,7 @@ export default function ZynoraPrime() {
 
     async function load() {
       setLoaded(false);
+      setWorkspaceLoadError(null);
       const owner = workspaceIdFor(session);
       try {
         const result = await window.storage.get(SETTINGS_KEY);
@@ -513,9 +516,14 @@ export default function ZynoraPrime() {
       let convList = [];
       try {
         const result = await workspaceStorage.get(CONVERSATIONS_KEY);
-        if (result?.value) convList = JSON.parse(result.value);
-        if (!Array.isArray(convList)) convList = [];
-      } catch { convList = []; }
+        if (result?.value) {
+          convList = JSON.parse(result.value);
+          if (!Array.isArray(convList)) throw new Error("Invalid conversation list");
+        }
+      } catch {
+        if (!cancelled) setWorkspaceLoadError("Saved conversations couldn't be read safely. Your existing data has been left untouched.");
+        return;
+      }
 
       let active = null;
       try {
@@ -528,8 +536,14 @@ export default function ZynoraPrime() {
         if (!session) {
           try {
             const result = await workspaceStorage.get(LEGACY_MESSAGES_KEY);
-            if (result?.value) legacyMessages = JSON.parse(result.value);
-          } catch { legacyMessages = []; }
+            if (result?.value) {
+              legacyMessages = JSON.parse(result.value);
+              if (!Array.isArray(legacyMessages)) throw new Error("Invalid legacy message history");
+            }
+          } catch {
+            if (!cancelled) setWorkspaceLoadError("An older conversation couldn't be read safely. Its original data has been left untouched.");
+            return;
+          }
         }
         const id = genConversationId();
         convList = [{ id, title: deriveTitle(legacyMessages), updatedAt: Date.now() }];
@@ -544,8 +558,14 @@ export default function ZynoraPrime() {
       let activeMessages = [];
       try {
         const result = await workspaceStorage.get(conversationMessagesKey(active));
-        if (result?.value) activeMessages = JSON.parse(result.value);
-      } catch { activeMessages = []; }
+        if (result?.value) {
+          activeMessages = JSON.parse(result.value);
+          if (!Array.isArray(activeMessages)) throw new Error("Invalid conversation history");
+        }
+      } catch {
+        if (!cancelled) setWorkspaceLoadError("This conversation couldn't be read safely. Its saved history has been left untouched.");
+        return;
+      }
 
       if (cancelled) return;
       setConversations(convList);
@@ -559,7 +579,7 @@ export default function ZynoraPrime() {
 
     load();
     return () => { cancelled = true; };
-  }, [authRestored, session?.userId]);
+  }, [authRestored, session?.userId, workspaceLoadAttempt]);
 
   // Save the active conversation's messages whenever they change, and
   // keep that conversation's title/timestamp in the list up to date
@@ -1128,8 +1148,17 @@ export default function ZynoraPrime() {
 
   if (!loaded) {
     return (
-      <div role="status" aria-live="polite" style={{ minHeight: "100vh", display: "grid", placeItems: "center", background: palette.bg, color: palette.text }}>
-        Loading your workspace…
+      <div role="status" aria-live="polite" style={{ minHeight: "100vh", display: "grid", placeItems: "center", background: palette.bg, color: palette.text, padding: 24, textAlign: "center" }}>
+        <div>
+          {workspaceLoadError ? (
+            <>
+              <p>{workspaceLoadError}</p>
+              <button type="button" onClick={() => setWorkspaceLoadAttempt((attempt) => attempt + 1)}>
+                Try again
+              </button>
+            </>
+          ) : "Loading your workspace…"}
+        </div>
       </div>
     );
   }
