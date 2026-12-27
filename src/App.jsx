@@ -308,6 +308,7 @@ export default function ZynoraPrime() {
     cloudSyncedUserRef.current = session.userId;
     setCloudReadyUserId(null);
     let cancelled = false;
+    let completed = false;
 
     async function bootstrapCloudSync() {
       try {
@@ -371,7 +372,10 @@ export default function ZynoraPrime() {
             message: "One or more conversations differ between this device and the cloud. Both copies were preserved; review is needed before those conversations can sync."
           });
         }
-        if (!cancelled) setCloudReadyUserId(session.userId);
+        if (!cancelled) {
+          completed = true;
+          setCloudReadyUserId(session.userId);
+        }
       } catch {
         if (!cancelled) {
           cloudSyncedUserRef.current = null;
@@ -388,7 +392,15 @@ export default function ZynoraPrime() {
     }
 
     bootstrapCloudSync();
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+      // A session refresh can replace the session object while this user's
+      // bootstrap is still running. Release the in-flight marker so the new
+      // effect can retry instead of leaving cloud writes paused indefinitely.
+      if (!completed && cloudSyncedUserRef.current === session.userId) {
+        cloudSyncedUserRef.current = null;
+      }
+    };
   }, [session, loaded, loadedWorkspaceId, cloudBootstrapAttempt]);
 
   async function handleAuthSubmit(email, password) {
