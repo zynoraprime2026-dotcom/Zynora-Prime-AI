@@ -206,3 +206,67 @@ test("concurrent sync calls for one conversation run in order without duplicatin
   }
 });
 
+test("cloud sync preserves attachment metadata when appending a message", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (_url, options = {}) => {
+    calls.push(options);
+    if ((options.method || "GET") === "GET") return response([]);
+    return response(null);
+  };
+
+  try {
+    const result = await cloudSyncMessages(session, conversationId, [{
+      role: "user",
+      content: "Please review this document.",
+      attachmentName: "brief.txt",
+      attachmentText: "Project brief contents",
+    }]);
+    assert.deepEqual(result, { synced: true, added: 1 });
+    const inserted = JSON.parse(calls.find((call) => call.method === "POST").body);
+    assert.deepEqual(inserted[0], {
+      conversation_id: conversationId,
+      user_id: session.userId,
+      role: "user",
+      content: "Please review this document.",
+      attachment_name: "brief.txt",
+      attachment_text: "Project brief contents",
+    });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("a failed queued sync does not prevent the next sync from succeeding", async () => {
+  const originalFetch = globalThis.fetch;
+  let failFirstRead = true;
+  const inserted = [];
+  globalThis.fetch = async (_url, options = {}) => {
+    if ((options.method || "GET") === "GET") {
+      if (failFirstRead) {
+        failFirstRead = false;
+        return response(null, false);
+      }
+      return response([]);
+    }
+    inserted.push(...JSON.parse(options.body));
+    return response(null);
+  };
+
+  try {
+    const first = cloudSyncMessages(session, conversationId, [
+      message("user", "first attempt"),
+    ]);
+    const second = cloudSyncMessages(session, conversationId, [
+      message("user", "successful retry"),
+    ]);
+    const results = await Promise.allSettled([first, second]);
+    assert.equal(results[0].status, "rejected");
+    assert.equal(results[1].status, "fulfilled");
+    assert.deepEqual(results[1].value, { synced: true, added: 1 });
+    assert.deepEqual(inserted.map((item) => item.content), ["successful retry"]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
