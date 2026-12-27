@@ -528,8 +528,14 @@ export default function ZynoraPrime() {
       let active = null;
       try {
         const result = await workspaceStorage.get(ACTIVE_CONVERSATION_KEY);
-        if (result?.value) active = JSON.parse(result.value);
-      } catch { active = null; }
+        if (result?.value) {
+          active = JSON.parse(result.value);
+          if (typeof active !== "string") throw new Error("Invalid active conversation pointer");
+        }
+      } catch {
+        if (!cancelled) setWorkspaceLoadError("Your saved active-conversation setting couldn't be read safely. Your existing data has been left untouched.");
+        return;
+      }
 
       if (convList.length === 0) {
         let legacyMessages = [];
@@ -548,9 +554,17 @@ export default function ZynoraPrime() {
         const id = genConversationId();
         convList = [{ id, title: deriveTitle(legacyMessages), updatedAt: Date.now() }];
         active = id;
-        await workspaceStorage.set(conversationMessagesKey(id), JSON.stringify(legacyMessages)).catch(() => {});
-        await workspaceStorage.set(CONVERSATIONS_KEY, JSON.stringify(convList)).catch(() => {});
-        await workspaceStorage.set(ACTIVE_CONVERSATION_KEY, JSON.stringify(active)).catch(() => {});
+        try {
+          // Persist the initial workspace before marking it loaded. If any write
+          // fails, keep the loading gate closed so autosave cannot overwrite the
+          // workspace with a partially initialized empty state.
+          await workspaceStorage.set(conversationMessagesKey(id), JSON.stringify(legacyMessages));
+          await workspaceStorage.set(ACTIVE_CONVERSATION_KEY, JSON.stringify(active));
+          await workspaceStorage.set(CONVERSATIONS_KEY, JSON.stringify(convList));
+        } catch {
+          if (!cancelled) setWorkspaceLoadError("Your new workspace couldn't be saved completely. Existing data has been left untouched; please retry before continuing.");
+          return;
+        }
       } else if (!active || !convList.some((conversation) => conversation.id === active)) {
         active = convList[0].id;
       }
