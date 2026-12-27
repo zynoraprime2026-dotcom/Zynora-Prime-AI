@@ -125,3 +125,84 @@ test("reconciliation recognizes identical histories", () => {
   assert.equal(result.status, "current");
   assert.deepEqual(result.messages, local);
 });
+
+test("reconciliation detects attachment metadata conflicts", () => {
+  const local = [{
+    role: "user",
+    content: "Review this file",
+    attachmentName: "local.txt",
+    attachmentText: "local contents",
+  }];
+  const cloud = [{
+    role: "user",
+    content: "Review this file",
+    attachment_name: "cloud.txt",
+    attachment_text: "cloud contents",
+  }];
+  const result = reconcileCloudMessages(local, cloud);
+  assert.equal(result.status, "conflict");
+  assert.deepEqual(result.messages, local);
+});
+
+test("reconciliation treats legacy camelCase and cloud snake_case attachment fields as equivalent", () => {
+  const local = [{
+    role: "user",
+    content: "Review this file",
+    attachmentName: "notes.txt",
+    attachmentText: "Important notes",
+  }];
+  const cloud = [{
+    role: "user",
+    content: "Review this file",
+    attachment_name: "notes.txt",
+    attachment_text: "Important notes",
+  }];
+  const result = reconcileCloudMessages(local, cloud);
+  assert.equal(result.status, "current");
+  assert.deepEqual(result.messages, local);
+});
+
+test("concurrent sync calls for one conversation run in order without duplicating the shared prefix", async () => {
+  const originalFetch = globalThis.fetch;
+  let remoteMessages = [];
+  const insertedBatches = [];
+  globalThis.fetch = async (_url, options = {}) => {
+    if ((options.method || "GET") === "GET") {
+      return response(remoteMessages.map((item) => ({ ...item })));
+    }
+    const batch = JSON.parse(options.body);
+    insertedBatches.push(batch);
+    remoteMessages = [...remoteMessages, ...batch.map((item) => ({
+      role: item.role,
+      content: item.content,
+      attachment_name: item.attachment_name ?? null,
+      attachment_text: item.attachment_text ?? null,
+    }))];
+    return response(null);
+  };
+
+  try {
+    const first = cloudSyncMessages(session, conversationId, [
+      message("user", "hello"),
+    ]);
+    const second = cloudSyncMessages(session, conversationId, [
+      message("user", "hello"),
+      message("assistant", "reply"),
+    ]);
+    const results = await Promise.all([first, second]);
+
+    assert.deepEqual(results, [
+      { synced: true, added: 1 },
+      { synced: true, added: 1 },
+    ]);
+    assert.equal(insertedBatches.length, 2);
+    assert.deepEqual(insertedBatches.map((batch) => batch.map((item) => item.content)), [
+      ["hello"],
+      ["reply"],
+    ]);
+    assert.deepEqual(remoteMessages.map((item) => item.content), ["hello", "reply"]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
