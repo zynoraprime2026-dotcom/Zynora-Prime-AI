@@ -232,3 +232,38 @@ test("hashes authenticated account identity for quota and ignores the guest IP",
   assert.notEqual(quotaRequests[0].p_subject_hash, "account-123");
   assert.equal(quotaRequests[0].p_daily_limit, 20);
 });
+
+
+test("hashes guest IP identity before sending it to the quota ledger", async () => {
+  process.env.ENFORCE_SERVER_QUOTA = "true";
+  process.env.SUPABASE_SERVICE_ROLE_KEY = "test-service-role-key";
+  process.env.QUOTA_HASH_SECRET = "b".repeat(40);
+  const quotaRequests = [];
+  globalThis.fetch = async (url, options = {}) => {
+    const target = String(url);
+    if (target.includes("/rpc/consume_chat_quota")) {
+      quotaRequests.push(JSON.parse(options.body));
+      return new Response(JSON.stringify({ allowed: true, used: 1, remaining: 19 }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    return new Response("data: [DONE]\\n\\n", {
+      status: 200,
+      headers: { "Content-Type": "text/event-stream" },
+    });
+  };
+  const res = makeResponse();
+
+  await handler(validRequest({
+    headers: { "x-real-ip": "203.0.113.10" },
+  }), res);
+
+  const expectedHash = createHmac("sha256", process.env.QUOTA_HASH_SECRET)
+    .update("ip:203.0.113.10")
+    .digest("hex");
+  assert.equal(res.ended, true);
+  assert.equal(quotaRequests.length, 1);
+  assert.equal(quotaRequests[0].p_subject_hash, expectedHash);
+  assert.notEqual(quotaRequests[0].p_subject_hash, "203.0.113.10");
+});
