@@ -1,18 +1,38 @@
 export function TypingIndicator({ styles, dataSaver }) {
-  // Data saver also means "lite mode" — skip the running CSS animation
-  // to save a bit of CPU/battery on lower-end devices, not just data.
+  // Data saver also means lite mode: avoid decorative animation.
   if (dataSaver) {
     return (
-      <div style={{ ...styles.bubble, ...styles.assistantBubble, color: styles.palette.textMuted, fontSize: 13.5 }}>
+      <div
+        role="status"
+        aria-label="Zynora Prime is thinking"
+        style={{
+          ...styles.bubble,
+          ...styles.assistantBubble,
+          color: styles.palette.textMuted,
+          fontSize: 13.5,
+        }}
+      >
         Thinking…
       </div>
     );
   }
+
   return (
-    <div style={{ ...styles.bubble, ...styles.assistantBubble, display: "flex", flexDirection: "row", gap: 4 }}>
+    <div
+      role="status"
+      aria-label="Zynora Prime is thinking"
+      style={{
+        ...styles.bubble,
+        ...styles.assistantBubble,
+        display: "flex",
+        flexDirection: "row",
+        gap: 4,
+      }}
+    >
       {[0, 1, 2].map((i) => (
         <span
           key={i}
+          aria-hidden="true"
           style={{
             width: 6,
             height: 6,
