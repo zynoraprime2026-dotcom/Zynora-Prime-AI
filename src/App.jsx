@@ -958,32 +958,65 @@ export default function ZynoraPrime() {
   }
 
   async function handleDeleteConversation(id) {
-    const remaining = conversations.filter((c) => c.id !== id);
+    const deletingActive = id === activeId;
+    const owner = loadedWorkspaceId;
+    let nextActive = null;
+    let nextMessages = [];
+
+    // Load the replacement chat before changing activeId. Otherwise the
+    // autosave effect can briefly write the deleted chat's messages under
+    // the replacement conversation ID.
+    if (deletingActive) {
+      const requestId = ++conversationSwitchRequestRef.current;
+      const remaining = conversations.filter((conversation) => conversation.id !== id);
+      nextActive = remaining[0]?.id || genConversationId();
+      if (remaining.length > 0) {
+        try {
+          const result = await workspaceStorage.get(conversationMessagesKey(nextActive));
+          nextMessages = result?.value ? JSON.parse(result.value) : [];
+          if (!Array.isArray(nextMessages)) throw new Error("Invalid conversation history");
+        } catch {
+          if (
+            requestId === conversationSwitchRequestRef.current &&
+            owner === loadedWorkspaceId &&
+            owner === workspaceIdFor(session) &&
+            latestActiveIdRef.current === id
+          ) {
+            setError({ message: "The replacement conversation couldn't be loaded. Nothing was deleted; please try again." });
+          }
+          return;
+        }
+      }
+
+      // A newer chat selection or account change wins over this pending delete.
+      if (
+        requestId !== conversationSwitchRequestRef.current ||
+        !loaded ||
+        owner !== loadedWorkspaceId ||
+        owner !== workspaceIdFor(session) ||
+        latestActiveIdRef.current !== id
+      ) return;
+    }
+
+    const remaining = conversations.filter((conversation) => conversation.id !== id);
     workspaceStorage.delete(conversationMessagesKey(id)).catch(() => {});
     if (session) cloudDeleteConversation(session, id);
 
     if (remaining.length === 0) {
       // Always leave at least one conversation to land in.
-      const newId = genConversationId();
-      const fresh = [{ id: newId, title: "New chat", updatedAt: Date.now() }];
+      const fresh = [{ id: nextActive || genConversationId(), title: "New chat", updatedAt: Date.now() }];
       setConversations(fresh);
       workspaceStorage.set(CONVERSATIONS_KEY, JSON.stringify(fresh)).catch(() => {});
-      setActiveId(newId);
-      workspaceStorage.set(ACTIVE_CONVERSATION_KEY, JSON.stringify(newId)).catch(() => {});
+      setActiveId(fresh[0].id);
+      workspaceStorage.set(ACTIVE_CONVERSATION_KEY, JSON.stringify(fresh[0].id)).catch(() => {});
       setMessages([]);
     } else {
       setConversations(remaining);
       workspaceStorage.set(CONVERSATIONS_KEY, JSON.stringify(remaining)).catch(() => {});
-      if (id === activeId) {
-        const nextActive = remaining[0].id;
+      if (deletingActive) {
         setActiveId(nextActive);
         workspaceStorage.set(ACTIVE_CONVERSATION_KEY, JSON.stringify(nextActive)).catch(() => {});
-        try {
-          const result = await workspaceStorage.get(conversationMessagesKey(nextActive));
-          setMessages(result?.value ? JSON.parse(result.value) : []);
-        } catch {
-          setMessages([]);
-        }
+        setMessages(nextMessages);
       }
     }
     setError(null);
