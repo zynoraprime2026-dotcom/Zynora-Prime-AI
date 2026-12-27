@@ -407,6 +407,7 @@ export default function ZynoraPrime() {
             userId: data.user.id,
             email: data.user.email,
           };
+          conversationSwitchRequestRef.current += 1;
           setLoaded(false);
           setLoadedWorkspaceId(null);
           cloudSyncedUserRef.current = null;
@@ -427,6 +428,7 @@ export default function ZynoraPrime() {
           userId: data.user.id,
           email: data.user.email,
         };
+        conversationSwitchRequestRef.current += 1;
         setLoaded(false);
         setLoadedWorkspaceId(null);
         cloudSyncedUserRef.current = null;
@@ -443,6 +445,8 @@ export default function ZynoraPrime() {
 
   // Logout returns to the guest workspace without deleting account history.
   async function handleLogOut() {
+    // Invalidate pending conversation reads before changing workspace identity.
+    conversationSwitchRequestRef.current += 1;
     setLoaded(false);
     setLoadedWorkspaceId(null);
     setSession(null);
@@ -904,6 +908,8 @@ export default function ZynoraPrime() {
   // detect and abort on a conversation change.
 
   function handleNewChat() {
+    // A pending read for an older selection must never replace this new chat.
+    conversationSwitchRequestRef.current += 1;
     const id = genConversationId();
     const newConv = { id, title: "New chat", updatedAt: Date.now() };
     setConversations((prev) => {
@@ -938,7 +944,16 @@ export default function ZynoraPrime() {
       nextMessages = result?.value ? JSON.parse(result.value) : [];
       if (!Array.isArray(nextMessages)) nextMessages = [];
     } catch {
-      nextMessages = [];
+      // Do not turn a failed read into an apparently empty conversation.
+      if (
+        requestId === conversationSwitchRequestRef.current &&
+        loaded &&
+        owner === loadedWorkspaceId &&
+        owner === workspaceIdFor(session)
+      ) {
+        setError({ message: "This conversation couldn't be loaded. Your saved history was left unchanged; please try again." });
+      }
+      return;
     }
 
     // Ignore a late read if another chat was selected or the workspace changed.
