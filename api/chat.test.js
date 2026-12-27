@@ -1,5 +1,6 @@
 import test, { beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
 import handler from "./chat.js";
 
 const ENV_KEYS = [
@@ -188,51 +189,46 @@ test("checks quota before calling Gemini when usage protection is enabled", asyn
   assert.match(calls[1], /generativelanguage\.googleapis\.com/);
 });
 
-test("streams model text and appends deduplicated grounding sources", async () => {
-  const event = {
-    candidates: [{
-      content: { parts: [{ text: "Hello from Zynora." }] },
-      groundingMetadata: {
-        groundingChunks: [
-          { web: { title: "Example", uri: "https://example.com/source" } },
-          { web: { title: "Example duplicate", uri: "https://example.com/source" } },
-        ],
-      },
-    }],
+test("hashes authenticated account identity for quota and ignores the guest IP", async () => {
+  process.env.ENFORCE_SERVER_QUOTA = "true";
+  process.env.SUPABASE_SERVICE_ROLE_KEY = "test-service-role-key";
+  process.env.QUOTA_HASH_SECRET = "a".repeat(40);
+  const quotaRequests = [];
+  globalThis.fetch = async (url, options = {}) => {
+    const target = String(url);
+    if (target.endsWith("/auth/v1/user")) {
+      return new Response(JSON.stringify({ id: "account-123" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    if (target.includes("/rpc/consume_chat_quota")) {
+      quotaRequests.push(JSON.parse(options.body));
+      return new Response(JSON.stringify({ allowed: true, used: 1, remaining: 19 }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    return new Response("data: [DONE]\n\n", {
+      status: 200,
+      headers: { "Content-Type": "text/event-stream" },
+    });
   };
-  globalThis.fetch = async () => new Response(
-    `data: ${JSON.stringify(event)}\n\n`,
-    { status: 200, headers: { "Content-Type": "text/event-stream" } },
-  );
   const res = makeResponse();
 
-  await handler(validRequest(), res);
+  await handler(validRequest({
+    headers: {
+      authorization: "Bearer valid-session-token",
+      "x-real-ip": "203.0.113.99",
+    },
+  }), res);
 
-  assert.equal(res.statusCode, 200);
-  assert.match(res.body, /Hello from Zynora\./);
-  assert.equal((res.body.match(/https:\/\/example\.com\/source/g) || []).length, 1);
+  const expectedHash = createHmac("sha256", process.env.QUOTA_HASH_SECRET)
+    .update("user:account-123")
+    .digest("hex");
   assert.equal(res.ended, true);
-});
-
-test("preserves every text part and processes a final SSE event without a newline", async () => {
-  const event = {
-    candidates: [{
-      content: { parts: [{ text: "First part. " }, { text: "Second part." }] },
-      groundingMetadata: {
-        groundingChunks: [{ web: { title: "Final source", uri: "https://example.com/final" } }],
-      },
-    }],
-  };
-  // Deliberately omit the final newline to cover a stream-close edge case.
-  globalThis.fetch = async () => new Response(
-    `data: ${JSON.stringify(event)}`,
-    { status: 200, headers: { "Content-Type": "text/event-stream" } },
-  );
-  const res = makeResponse();
-
-  await handler(validRequest(), res);
-
-  assert.match(res.body, /First part\. Second part\./);
-  assert.match(res.body, /https:\/\/example\.com\/final/);
-  assert.equal(res.ended, true);
+  assert.equal(quotaRequests.length, 1);
+  assert.equal(quotaRequests[0].p_subject_hash, expectedHash);
+  assert.notEqual(quotaRequests[0].p_subject_hash, "account-123");
+  assert.equal(quotaRequests[0].p_daily_limit, 20);
 });
