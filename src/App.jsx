@@ -57,6 +57,9 @@ export default function ZynoraPrime() {
   // All saved conversations, as lightweight metadata (not their messages —
   // those load on demand for whichever one is active).
   const [conversations, setConversations] = useState([]);
+  // Keep async bootstrap work aligned with the latest rendered conversation list.
+  const conversationsRef = useRef(conversations);
+  conversationsRef.current = conversations;
   // id of the conversation currently shown in the chat area
   const [activeId, setActiveId] = useState(null);
   // Message history for the active conversation only:
@@ -365,11 +368,32 @@ export default function ZynoraPrime() {
 
         if (cancelled) return;
         if (restoredConversations.length > 0) {
-          setConversations((previous) => {
-            const merged = [...previous, ...restoredConversations];
-            workspaceStorage.set(CONVERSATIONS_KEY, JSON.stringify(merged)).catch(() => {});
-            return merged;
-          });
+          // Persist restored metadata before enabling cloud writes. If the list
+          // changes while storage is pending, merge against the newer rendered
+          // list and retry rather than overwriting a conversation created meanwhile.
+          let base = conversationsRef.current;
+          let merged = [];
+          let persisted = false;
+          for (let attempt = 0; attempt < 3; attempt += 1) {
+            merged = [
+              ...base,
+              ...restoredConversations.filter(
+                (restored) => !base.some((existing) => existing.id === restored.id)
+              ),
+            ];
+            await workspaceStorage.set(CONVERSATIONS_KEY, JSON.stringify(merged));
+            if (cancelled) return;
+            const latest = conversationsRef.current;
+            if (latest === base) {
+              persisted = true;
+              break;
+            }
+            base = latest;
+          }
+          if (!persisted) {
+            throw new Error("Conversation metadata changed during cloud bootstrap.");
+          }
+          setConversations(merged);
         }
         if (hasHistoryConflict) {
           setError({
